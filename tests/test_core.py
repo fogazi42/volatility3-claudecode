@@ -190,3 +190,19 @@ def test_metadata_lines_are_records_and_not_collapsed():
     recs = [cc.record_from_hit(h, "x", red) for h in cc.scan_buffer(blob) if h.complete]
     assert len(recs) == 2
     assert len(cc.merge(recs)) == 2
+
+
+def test_identity_keys_hashed():
+    o = {
+        "type": "session-owner",
+        "accountUuid": "11111111-2222-3333-4444-555555555555",
+        "organizationUuid": "66666666-7777-8888-9999-000000000000",
+        "sessionId": SID,
+    }
+    red = cc.Redactor()
+    r = cc.record_from_hit(
+        next(h for h in cc.scan_buffer(line(o).encode() + b"\x00") if h.complete), "x", red
+    )
+    dumped = json.dumps(r.raw) + r.summary
+    assert "11111111-2222" not in dumped and "66666666-7777" not in dumped
+    assert "[REDACTED:id-accountUuid:" in dumped
