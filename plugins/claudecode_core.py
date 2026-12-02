@@ -39,6 +39,9 @@ PRIMARY_ANCHOR = '{"parentUuid":'
 SECONDARY_ANCHORS: Tuple[str, ...] = ('"sessionId":"', '"type":"tool_use"', '"tool_use_id":"', '"messageId":"')
 ANCHORS: Tuple[str, ...] = (PRIMARY_ANCHOR,) + SECONDARY_ANCHORS
 
+#: A fragment is only reported if its text starts like a transcript JSONL line.
+FRAGMENT_STARTS = ('{"parentUuid":', '{"type":"')
+
 #: Fields that make a JSON object a transcript record.
 RECORD_KEYS = ("uuid", "sessionId")
 
@@ -474,6 +477,8 @@ def record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
             raw=o,
         )
     txt = red.redact(h.text)
+    if not txt.startswith(FRAGMENT_STARTS):
+        return None  # not the start of a JSONL record (e.g. debug-log JSON, JS source in the binary)
     f = fragment_fields(txt)
     if not any(f.get(k) for k in ("uuid", "sessionId", "parentUuid")):
         return None
