@@ -1,0 +1,574 @@
+"""Volatility 3 plugins for Claude Code (Anthropic's agentic coding CLI) on Linux.
+
+* ``linux.claudecode.Sessions``   - one row per Claude Code process: identity, project, session IDs,
+  account presence and secret inventory (counts and hash prefixes only).
+* ``linux.claudecode.Commands``   - shells spawned by the agent's Bash tool, with the process chain
+  back to Claude and the recovered command.
+* ``linux.claudecode.Transcript`` - transcript records (JSONL) recovered from process memory,
+  physical memory (freed pages) or the page cache, ordered by the ``parentUuid`` chain.
+
+All output is redacted: OAuth tokens, API keys, bearer headers, cookies and e-mail addresses are
+replaced by ``[REDACTED:<kind>:<sha256[:12]>]``. There is no option that prints secrets.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+from typing import Dict, Iterable, Iterator, List, Optional, Tuple
+
+from volatility3.framework import constants, exceptions, interfaces, renderers
+from volatility3.framework.configuration import requirements
+from volatility3.framework.layers import scanners
+from volatility3.framework.objects import utility
+from volatility3.framework.renderers import format_hints
+from volatility3.framework.symbols import linux
+from volatility3.plugins import claudecode_core as core
+from volatility3.plugins.linux import envars, pagecache, pslist
+
+vollog = logging.getLogger(__name__)
+
+_VERSION_DIR = re.compile(r"/claude/versions/(\d+\.\d+\.\d+)")
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_SESSION_IN_PATH = re.compile(r"/\.claude/projects/[^/]+/(" + _UUID + r")\.jsonl")
+_TMP_CWD = re.compile(r"/tmp/claude-[0-9a-f]{4}-cwd")
+MAX_ARGV = 256 * 1024
+
+
+# --------------------------------------------------------------------------------------------
+# Shared helpers
+# --------------------------------------------------------------------------------------------
+
+
+def task_cmdline(context: interfaces.context.ContextInterface, task) -> Optional[List[str]]:
+    """argv of a task, read from mm->arg_start..arg_end (larger limit than linux.psaux)."""
+    try:
+        mm = task.mm
+        if not mm:
+            return None
+        start, end = int(mm.arg_start), int(mm.arg_end)
+        if not (0 < end - start <= MAX_ARGV):
+            return None
+        layer_name = task.add_process_layer()
+        if layer_name is None:
+            return None
+        data = context.layers[layer_name].read(start, end - start)
+    except exceptions.InvalidAddressException:
+        return None
+    return [a.decode("utf-8", "replace") for a in data.rstrip(b"\x00").split(b"\x00")]
+
+
+def task_exe(context: interfaces.context.ContextInterface, task) -> Optional[str]:
+    """Path of mm->exe_file, or None."""
+    try:
+        exe = task.mm.exe_file
+        if not exe or not exe.is_readable():
+            return None
+        return linux.LinuxUtilities.path_for_file(context, task, exe)
+    except (exceptions.InvalidAddressException, AttributeError):
+        return None
+
+
+def task_cwd(task) -> Optional[str]:
+    """Current working directory (task->fs->pwd)."""
+    try:
+        fs = task.fs
+        return linux.LinuxUtilities.do_get_path(
+            fs.get_root_dentry(), fs.get_root_mnt(), fs.pwd.dentry, fs.pwd.mnt
+        )
+    except (exceptions.InvalidAddressException, AttributeError):
+        return None
+
+
+def task_env(context, task) -> Dict[str, str]:
+    """Environment variables via linux.envars (larger area limit: Claude's env is big)."""
+    try:
+        return dict(envars.Envars.get_task_env_variables(context, task, env_area_max_size=1 << 20))
+    except exceptions.InvalidAddressException:
+        return {}
+
+
+def is_claude(comm: str, exe: Optional[str], argv: Optional[List[str]]) -> bool:
+    """Heuristic: native installer layout, comm, or argv[0] basename."""
+    if exe and (_VERSION_DIR.search(exe) or os.path.basename(exe) == "claude"):
+        return True
+    if comm == "claude":
+        return True
+    return bool(argv) and os.path.basename(argv[0]) == "claude"
+
+
+def claude_version(exe: Optional[str]) -> Optional[str]:
+    m = _VERSION_DIR.search(exe or "")
+    return m.group(1) if m else None
+
+
+def iter_claude_tasks(context, kernel_name: str, pids: Optional[List[int]] = None):
+    """Yield (task, comm, exe, argv) for every Claude Code process (thread-group leaders)."""
+    filt = pslist.PsList.create_pid_filter(pids)
+    for task in pslist.PsList.list_tasks(context, kernel_name, filter_func=filt):
+        if not task.mm:
+            continue
+        comm = utility.array_to_string(task.comm)
+        exe = task_exe(context, task)
+        argv = task_cmdline(context, task)
+        if is_claude(comm, exe, argv):
+            yield task, comm, exe, argv
+
+
+def descendants(context, kernel_name: str, root_pids: Iterable[int]):
+    """All tasks whose ancestry reaches one of ``root_pids``; yields (task, chain_of_pids)."""
+    tasks = list(pslist.PsList.list_tasks(context, kernel_name))
+    by_pid = {int(t.pid): t for t in tasks}
+    roots = set(root_pids)
+    for t in tasks:
+        chain = [int(t.pid)]
+        cur = t
+        for _ in range(64):
+            ppid = int(cur.get_parent_pid())
+            if ppid in (0, chain[-1]):
+                break
+            chain.append(ppid)
+            if ppid in roots:
+                yield t, list(reversed(chain))
+                break
+            cur = by_pid.get(ppid)
+            if cur is None:
+                break
+
+
+def scan_layer_anchors(
+    context, layer_name: str, sections, progress_callback=None
+) -> Iterator[Tuple[int, str, str]]:
+    """Scan a layer with MultiStringScanner for every anchor in every encoding.
+
+    Yields (offset, anchor_text, encoding)."""
+    pats = core.anchor_patterns()
+    lookup = {p: (a, e) for p, a, e in pats}
+    scanner = scanners.MultiStringScanner([p for p, _, _ in pats])
+    layer = context.layers[layer_name]
+    for offset, pattern in layer.scan(
+        context=context, scanner=scanner, sections=sections, progress_callback=progress_callback
+    ):
+        a, e = lookup[pattern]
+        yield offset, a, e
+
+
+def layer_reader(context, layer_name: str) -> core.Reader:
+    layer = context.layers[layer_name]
+
+    def read(off: int, length: int) -> bytes:
+        if off < 0:
+            length += off
+            off = 0
+        end = min(off + length, layer.maximum_address + 1)
+        if end <= off:
+            return b""
+        return layer.read(off, end - off, pad=True)
+
+    return read
+
+
+def extract_from_layer(context, layer_name: str, sections, progress_callback=None) -> Iterator[core.Hit]:
+    """Anchor scan + tolerant extraction over a layer, skipping anchors inside extracted objects."""
+    read = layer_reader(context, layer_name)
+    covered: Dict[str, int] = {}
+    for off, a, enc in sorted(
+        scan_layer_anchors(context, layer_name, sections, progress_callback),
+        key=lambda t: (t[0], t[1] != core.PRIMARY_ANCHOR),
+    ):
+        if off < covered.get(enc, -1):
+            continue
+        h = core.extract_at(read, off, a, enc)
+        if h is None:
+            continue
+        if h.complete:
+            covered[enc] = max(covered.get(enc, -1), h.end)
+        yield h
+
+
+def _common_requirements() -> List[interfaces.configuration.RequirementInterface]:
+    return [
+        requirements.ModuleRequirement(
+            name="kernel", description="Linux kernel", architectures=["Intel32", "Intel64"]
+        ),
+        requirements.VersionRequirement(name="pslist", component=pslist.PsList, version=(4, 0, 0)),
+        requirements.VersionRequirement(name="envars", component=envars.Envars, version=(2, 0, 0)),
+        requirements.VersionRequirement(name="linuxutils", component=linux.LinuxUtilities, version=(2, 0, 0)),
+        requirements.VersionRequirement(
+            name="multistring", component=scanners.MultiStringScanner, version=(1, 0, 0)
+        ),
+        requirements.ListRequirement(
+            name="pid", description="Only these Claude Code PIDs", element_type=int, optional=True
+        ),
+    ]
+
+
+# --------------------------------------------------------------------------------------------
+# Sessions
+# --------------------------------------------------------------------------------------------
+
+
+class Sessions(interfaces.plugins.PluginInterface):
+    """One row per Claude Code process: identity, project, session IDs, account and secret inventory."""
+
+    _required_framework_version = (2, 13, 0)
+    _version = (1, 0, 0)
+
+    @classmethod
+    def get_requirements(cls):
+        return _common_requirements()
+
+    def _generator(self):
+        kernel = self.config["kernel"]
+        for task, comm, exe, argv in iter_claude_tasks(self.context, kernel, self.config.get("pid")):
+            red = core.Redactor()
+            env = task_env(self.context, task)
+            cwd = task_cwd(task)
+            sessions = set()
+            accounts = set()
+            files = []
+            try:
+                for _fd, _filp, path in linux.LinuxUtilities.files_descriptors_for_process(
+                    self.context, self.context.modules[kernel].symbol_table_name, task
+                ):
+                    files.append(path)
+                    m = _SESSION_IN_PATH.search(path or "")
+                    if m:
+                        sessions.add(m.group(1))
+            except exceptions.InvalidAddressException:
+                pass
+            # Records and identity strings in the process' own memory
+            layer_name = task.add_process_layer()
+            n_rec = 0
+            if layer_name:
+                sections = list(task.get_process_memory_sections())
+                for h in extract_from_layer(self.context, layer_name, sections):
+                    r = core.record_from_hit(h, "", red)
+                    if r and r.session:
+                        sessions.add(r.session)
+                        n_rec += 1
+                read = layer_reader(self.context, layer_name)
+                for off in self.context.layers[layer_name].scan(
+                    context=self.context,
+                    scanner=scanners.BytesScanner(b'"accountUuid":"'),
+                    sections=sections,
+                ):
+                    m = re.match(rb'"accountUuid":"(' + _UUID.encode() + rb')"', read(off, 64))
+                    if m:
+                        accounts.add(core.hash12(m.group(1).decode()))
+                for off in self.context.layers[layer_name].scan(
+                    context=self.context, scanner=scanners.BytesScanner(b"sk-ant-"), sections=sections
+                ):
+                    red.redact(read(off, 256).decode("latin-1"))
+            secrets = red.counts()
+            sec_txt = "; ".join(
+                f"{k}={n} [{','.join(h)}]" for k, (n, h) in sorted(secrets.items()) if k != "email"
+            )
+            yield 0, (
+                int(task.pid),
+                int(task.get_parent_pid()),
+                comm,
+                str(task.get_create_time() or "") or renderers.NotAvailableValue(),
+                exe or renderers.NotAvailableValue(),
+                claude_version(exe) or renderers.NotAvailableValue(),
+                cwd or renderers.NotAvailableValue(),
+                ",".join(sorted(sessions)) or renderers.NotAvailableValue(),
+                n_rec,
+                ("yes " + ",".join(sorted(accounts))) if accounts else "no",
+                sec_txt or "none",
+                red.redact(" ".join(argv or []))[:200],
+                str(len([k for k in env if k.startswith(("CLAUDE", "ANTHROPIC"))])),
+            )
+
+    def run(self):
+        return renderers.TreeGrid(
+            [
+                ("PID", int),
+                ("PPID", int),
+                ("COMM", str),
+                ("Start", str),
+                ("Binary", str),
+                ("Version", str),
+                ("CWD", str),
+                ("SessionIDs", str),
+                ("RecordsInMem", int),
+                ("Account(sha256[:12])", str),
+                ("Secrets(count,sha256[:12])", str),
+                ("Cmdline(redacted)", str),
+                ("ClaudeEnvVars", str),
+            ],
+            self._generator(),
+        )
+
+
+# --------------------------------------------------------------------------------------------
+# Commands
+# --------------------------------------------------------------------------------------------
+
+
+class Commands(interfaces.plugins.PluginInterface):
+    """Shells spawned by Claude Code's Bash tool, with the chain back to Claude and the command."""
+
+    _required_framework_version = (2, 13, 0)
+    _version = (1, 0, 0)
+
+    @classmethod
+    def get_requirements(cls):
+        return _common_requirements() + [
+            requirements.BooleanRequirement(
+                name="history",
+                description="Also list Bash tool_use commands found in Claude's memory (incl. exited ones)",
+                default=True,
+                optional=True,
+            )
+        ]
+
+    def _generator(self):
+        kernel = self.config["kernel"]
+        claude = {
+            int(t.pid): (t, exe)
+            for t, _c, exe, _a in iter_claude_tasks(self.context, kernel, self.config.get("pid"))
+        }
+        red = core.Redactor()
+        for task, chain in descendants(self.context, kernel, claude.keys()):
+            comm = utility.array_to_string(task.comm)
+            argv = task_cmdline(self.context, task) or []
+            env = task_env(self.context, task)
+            cmd = red.redact(" ".join(argv))
+            yield 0, (
+                "live",
+                int(task.pid),
+                int(task.get_parent_pid()),
+                "->".join(str(p) for p in chain),
+                comm,
+                task_cwd(task) or renderers.NotAvailableValue(),
+                cmd,
+                env.get("CLAUDECODE", "") and "CLAUDECODE=" + env.get("CLAUDECODE", ""),
+                renderers.NotApplicableValue(),
+            )
+        if not self.config.get("history", True):
+            return
+        seen = set()
+        for pid, (task, _exe) in claude.items():
+            layer_name = task.add_process_layer()
+            if not layer_name:
+                continue
+            for h in extract_from_layer(self.context, layer_name, list(task.get_process_memory_sections())):
+                if not h.complete or not h.obj:
+                    continue
+                msg = h.obj.get("message") or {}
+                for item in msg.get("content") or []:
+                    if (
+                        isinstance(item, dict)
+                        and item.get("type") == "tool_use"
+                        and item.get("name") == "Bash"
+                    ):
+                        tid = item.get("id")
+                        if tid in seen:
+                            continue
+                        seen.add(tid)
+                        command = (item.get("input") or {}).get("command", "")
+                        yield 0, (
+                            "memory:tool_use",
+                            renderers.NotApplicableValue(),
+                            pid,
+                            str(pid),
+                            "Bash",
+                            h.obj.get("cwd") or renderers.NotAvailableValue(),
+                            red.redact(str(command)),
+                            str(h.obj.get("sessionId", "")),
+                            str(tid),
+                        )
+
+    def run(self):
+        return renderers.TreeGrid(
+            [
+                ("Source", str),
+                ("PID", int),
+                ("PPID", int),
+                ("Chain", str),
+                ("COMM", str),
+                ("CWD", str),
+                ("Command(redacted)", str),
+                ("Session/Env", str),
+                ("ToolUseID", str),
+            ],
+            self._generator(),
+        )
+
+
+# --------------------------------------------------------------------------------------------
+# Transcript
+# --------------------------------------------------------------------------------------------
+
+
+class Transcript(interfaces.plugins.PluginInterface):
+    """Transcript records recovered from memory, ordered by the parentUuid chain."""
+
+    _required_framework_version = (2, 13, 0)
+    _version = (1, 0, 0)
+
+    @classmethod
+    def get_requirements(cls):
+        return _common_requirements() + [
+            requirements.VersionRequirement(name="pagecache", component=pagecache.Files, version=(1, 0, 0)),
+            requirements.BooleanRequirement(
+                name="physical",
+                description="Scan all of physical memory (finds freed pages)",
+                default=False,
+                optional=True,
+            ),
+            requirements.BooleanRequirement(
+                name="pagecache",
+                description="Scan cached pages of ~/.claude files",
+                default=False,
+                optional=True,
+            ),
+            requirements.StringRequirement(
+                name="dump-dir", description="Write JSONL + manifest here", optional=True, default=None
+            ),
+        ]
+
+    # -- sources -------------------------------------------------------------------------------
+
+    def _process_hits(self, kernel) -> Iterator[Tuple[core.Hit, str]]:
+        for task, _comm, _exe, _argv in iter_claude_tasks(self.context, kernel, self.config.get("pid")):
+            layer_name = task.add_process_layer()
+            if not layer_name:
+                continue
+            for h in extract_from_layer(
+                self.context, layer_name, list(task.get_process_memory_sections()), self._progress_callback
+            ):
+                yield h, f"pid {int(task.pid)} va {h.offset:#x}"
+
+    def _physical_hits(self, kernel) -> Iterator[Tuple[core.Hit, str]]:
+        vmlinux = self.context.modules[kernel]
+        phys = self.context.layers[vmlinux.layer_name].config["memory_layer"]
+        layer = self.context.layers[phys]
+        sections = [(layer.minimum_address, layer.maximum_address - layer.minimum_address)]
+        for h in extract_from_layer(self.context, phys, sections, self._progress_callback):
+            yield h, f"phys {h.offset:#x}"
+
+    def _pagecache_hits(self, kernel) -> Iterator[Tuple[core.Hit, str]]:
+        vmlinux = self.context.modules[kernel]
+        vlayer = self.context.layers[vmlinux.layer_name]
+        phys = vlayer.config["memory_layer"]
+        play = self.context.layers[phys]
+        for ino in pagecache.Files.get_inodes(self.context, kernel):
+            path = ino.path or ""
+            if "/.claude" not in path:
+                continue
+            inode = ino.inode
+            try:
+                pages = sorted(inode.get_pages(), key=lambda p: int(p.index))
+            except exceptions.InvalidAddressException:
+                continue
+            for p in pages:
+                try:
+                    pa = int(p.to_paddr())
+                    data = play.read(pa, vlayer.page_size, pad=True)
+                except exceptions.InvalidAddressException:
+                    continue
+                for h in core.scan_buffer(data, base=pa):
+                    yield h, f"pagecache {path} page {int(p.index)} pa {h.offset:#x}"
+
+    # -- output ----------------------------------------------------------------------------------
+
+    def _generator(self):
+        kernel = self.config["kernel"]
+        red = core.Redactor()
+        recs: List[core.Record] = []
+        hits_for_dump: List[Tuple[core.Hit, str]] = []
+        sources = [self._process_hits(kernel)]
+        if self.config.get("physical"):
+            sources.append(self._physical_hits(kernel))
+        if self.config.get("pagecache"):
+            sources.append(self._pagecache_hits(kernel))
+        for src in sources:
+            for h, where in src:
+                r = core.record_from_hit(h, where, red)
+                if r is None:
+                    continue
+                recs.append(r)
+                hits_for_dump.append((h, where))
+        merged = core.merge(recs)
+        timeline = core.build_timeline(merged)
+        if self.config.get("dump-dir"):
+            self._write_dump(timeline, hits_for_dump, red)
+        for depth, r, parent_missing in timeline:
+            yield depth, (
+                r.timestamp or renderers.NotAvailableValue(),
+                r.rtype or renderers.NotAvailableValue(),
+                r.uuid or renderers.NotAvailableValue(),
+                r.parent or renderers.NotAvailableValue(),
+                ",".join(r.tools) or "",
+                r.summary,
+                "complete" if r.complete else "fragment",
+                "yes" if parent_missing else "no",
+                len(r.sources),
+                r.sources[0],
+            )
+
+    def _write_dump(self, timeline, hits, red: core.Redactor) -> None:
+        """JSONL (redacted, chain order) + manifest with every source offset and SHA-256."""
+        lines = []
+        for _d, r, _pm in timeline:
+            if r.complete and r.raw is not None:
+                lines.append(json.dumps(r.raw, ensure_ascii=False, separators=(",", ":")))
+            else:
+                lines.append(
+                    json.dumps({"_fragment": True, "text": r.text, "uuid": r.uuid}, ensure_ascii=False)
+                )
+        body = ("\n".join(lines) + "\n").encode("utf-8")
+        out = os.path.abspath(self.config["dump-dir"])
+        os.makedirs(out, mode=0o700, exist_ok=True)
+        self._write_private(os.path.join(out, "transcript.redacted.jsonl"), body)
+        manifest = {
+            "plugin": "linux.claudecode.Transcript",
+            "version": ".".join(map(str, self._version)),
+            "records": len(lines),
+            "jsonl_sha256": hashlib.sha256(body).hexdigest(),
+            "hits": [
+                {
+                    "where": where,
+                    "offset": h.offset,
+                    "length": h.length,
+                    "encoding": h.encoding,
+                    "complete": h.complete,
+                    "raw_sha256": hashlib.sha256(h.text.encode("utf-8", "surrogatepass")).hexdigest(),
+                }
+                for h, where in hits
+            ],
+            "secrets_redacted": {k: n for k, (n, _h) in red.counts().items()},
+        }
+        self._write_private(os.path.join(out, "manifest.json"), json.dumps(manifest, indent=1).encode())
+
+    @staticmethod
+    def _write_private(path: str, data: bytes) -> None:
+        """Write ``data`` to ``path`` with mode 0600 (the only files this plugin writes)."""
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+
+    def run(self):
+        return renderers.TreeGrid(
+            [
+                ("Timestamp", str),
+                ("Type", str),
+                ("UUID", str),
+                ("ParentUUID", str),
+                ("Tools", str),
+                ("Summary(redacted)", str),
+                ("State", str),
+                ("ParentMissing", str),
+                ("Copies", int),
+                ("FirstSource", str),
+            ],
+            self._generator(),
+        )
+
+
+__all__ = ["Sessions", "Commands", "Transcript", "constants", "format_hints"]
