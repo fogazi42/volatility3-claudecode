@@ -143,5 +143,11 @@ pip install volatility3==2.28.2
 git clone <this repo> && cd volatility3-claudecode
 scripts/demo_case.sh /path/to/memory.elf /path/to/symbols   # ISF for the image's kernel
 ```
-About 5 minutes of CPU for a 4 GiB image. A sanitised copy of a demo image (tokens and account
-identifiers overwritten, offsets unchanged) is provided with the submission.
+About 5 minutes of CPU for a 4 GiB image.
+
+**Memory sample.** The submission includes a sanitised copy of exactly this image,
+`ccfv-demo-D2.sanitized.elf` (ELF, 4,303,556,371 bytes, SHA-256 `bd9a04afcc6b57b2…`; zstd-compressed
+937,275,900 bytes, SHA-256 `7ec0392ae2997fe0…`). OAuth tokens (and every 20-byte piece of them), all
+`sk-ant-` strings, the account's e-mail, names and account/organisation UUIDs and the guest password were
+overwritten with same-length `X` filler, so all offsets are unchanged. `demo_case.sh` on the sanitised copy
+gives the same output as above, except `Account` reads `no`, because the account UUID it looks for was removed.
