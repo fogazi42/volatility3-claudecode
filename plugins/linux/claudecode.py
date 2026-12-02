@@ -170,6 +170,62 @@ def cached_file_pages(context, kernel_name: str, inode) -> Iterator[Tuple[int, i
     yield from walk(head, 0, 1)
 
 
+def read_cached_file(context, kernel_name: str, inode) -> Optional[Tuple[bytes, Dict[int, int]]]:
+    """Rebuild the cached part of a regular file from the page cache.
+
+    Missing pages are zero-filled; the result is cut to i_size. Returns (content, {page_index: paddr})
+    or None if nothing is cached."""
+    vmlinux = context.modules[kernel_name]
+    vlayer = context.layers[vmlinux.layer_name]
+    play = context.layers[vlayer.config["memory_layer"]]
+    try:
+        if not inode.is_reg:
+            return None
+        size_i = int(inode.i_size)
+        cached = sorted(cached_file_pages(context, kernel_name, inode))
+    except exceptions.InvalidAddressException:
+        return None
+    if not cached:
+        return None
+    psz = vlayer.page_size
+    last = min(cached[-1][0], max(0, (size_i - 1) // psz)) if size_i else cached[-1][0]
+    buf = bytearray((last + 1) * psz)
+    pas: Dict[int, int] = {}
+    for idx, pa in cached:
+        if idx > last:
+            continue
+        try:
+            buf[idx * psz : (idx + 1) * psz] = play.read(pa, psz, pad=True)
+            pas[idx] = pa
+        except exceptions.InvalidAddressException:
+            continue
+    if size_i:
+        del buf[size_i:]
+    return bytes(buf), pas
+
+
+def claude_session_registry(context, kernel_name: str) -> Dict[int, dict]:
+    """pid -> parsed ~/.claude/sessions/<pid>.json (Claude Code's live-session registry) from the
+    page cache. Only non-secret fields are kept."""
+    keep = ("pid", "sessionId", "cwd", "startedAt", "version", "kind", "entrypoint", "status", "name")
+    out: Dict[int, dict] = {}
+    for ino in pagecache.Files.get_inodes(context, kernel_name):
+        path = ino.path or ""
+        m = re.search(r"/\.claude/sessions/(\d+)\.json$", path)
+        if not m:
+            continue
+        got = read_cached_file(context, kernel_name, ino.inode)
+        if not got:
+            continue
+        try:
+            obj = json.loads(got[0].rstrip(b"\x00").decode("utf-8"))
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            out[int(m.group(1))] = {k: obj.get(k) for k in keep if k in obj}
+    return out
+
+
 def task_cmdline(context: interfaces.context.ContextInterface, task) -> Optional[List[str]]:
     """argv of a task, read from mm->arg_start..arg_end (larger limit than linux.psaux)."""
     try:
@@ -350,6 +406,7 @@ class Sessions(interfaces.plugins.PluginInterface):
 
     def _generator(self):
         kernel = self.config["kernel"]
+        registry = claude_session_registry(self.context, kernel)
         for task, comm, exe, argv in iter_claude_tasks(self.context, kernel, self.config.get("pid")):
             red = core.Redactor()
             env = task_env(self.context, task)
@@ -383,6 +440,9 @@ class Sessions(interfaces.plugins.PluginInterface):
                     context=self.context, scanner=scanners.BytesScanner(b"sk-ant-"), sections=sections
                 ):
                     red.redact(read(off, 256).decode("latin-1"))
+            reg = registry.get(int(task.pid), {})
+            if reg.get("sessionId"):
+                sessions.add(reg["sessionId"])
             secrets = red.counts()
             sec_txt = "; ".join(
                 f"{k}={n} [{','.join(h)}]" for k, (n, h) in sorted(secrets.items()) if k != "email"
@@ -604,45 +664,18 @@ class Transcript(interfaces.plugins.PluginInterface):
             yield h, f"phys {h.offset:#x}"
 
     def _pagecache_hits(self, kernel) -> Iterator[Tuple[core.Hit, str]]:
-        vmlinux = self.context.modules[kernel]
-        vlayer = self.context.layers[vmlinux.layer_name]
-        phys = vlayer.config["memory_layer"]
-        play = self.context.layers[phys]
+        psz = self.context.layers[self.context.modules[kernel].layer_name].page_size
         for ino in pagecache.Files.get_inodes(self.context, kernel):
             path = ino.path or ""
             if "/.claude" not in path:
                 continue
-            inode = ino.inode
-            try:
-                if not inode.is_reg:
-                    continue
-                size_i = int(inode.i_size)
-                cached = sorted(cached_file_pages(self.context, kernel, inode))
-            except exceptions.InvalidAddressException:
-                vollog.debug(f"page cache of {path} unreadable")
+            got = read_cached_file(self.context, kernel, ino.inode)
+            if not got:
                 continue
-            # Rebuild the cached part of the file (missing pages zero-filled) so that records
-            # spanning page boundaries are recovered whole; report hits by file offset.
-            if not cached:
-                continue
-            psz = vlayer.page_size
-            last = min(cached[-1][0], max(0, (size_i - 1) // psz)) if size_i else cached[-1][0]
-            buf = bytearray((last + 1) * psz)
-            pas = {}
-            for idx, pa in cached:
-                if idx > last:
-                    continue
-                try:
-                    buf[idx * psz : (idx + 1) * psz] = play.read(pa, psz, pad=True)
-                    pas[idx] = pa
-                except exceptions.InvalidAddressException:
-                    continue
-            if size_i:
-                del buf[size_i:]
-            for h in core.scan_buffer(bytes(buf)):
+            buf, pas = got
+            for h in core.scan_buffer(buf):
                 idx = h.offset // psz
-                where = f"pagecache {path} off {h.offset} page {idx} pa {pas.get(idx, 0):#x}"
-                yield h, where
+                yield h, f"pagecache {path} off {h.offset} page {idx} pa {pas.get(idx, 0):#x}"
 
     # -- output ----------------------------------------------------------------------------------
 
