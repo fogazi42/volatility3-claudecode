@@ -576,11 +576,17 @@ class Commands(interfaces.plugins.PluginInterface):
     def get_requirements(cls):
         return _common_requirements() + [
             requirements.BooleanRequirement(
+                name="physical",
+                description="Also scan all physical memory (freed pages) for Bash tool_use records and spawn strings",
+                default=False,
+                optional=True,
+            ),
+            requirements.BooleanRequirement(
                 name="history",
                 description="Also recover commands from Claude's memory (tool_use records, spawn strings of exited shells)",
                 default=True,
                 optional=True,
-            )
+            ),
         ]
 
     def _generator(self):
@@ -671,6 +677,64 @@ class Commands(interfaces.plugins.PluginInterface):
                         renderers.NotApplicableValue(),
                         f"{parsed['cwd_file']} @va {off:#x}",
                     )
+
+        if self.config.get("physical"):
+            yield from self._physical_commands(kernel, red, seen_ids, seen_cmds)
+
+    def _physical_commands(self, kernel, red, seen_ids, seen_cmds):
+        """Bash tool_use records and Bash-tool spawn strings anywhere in physical memory."""
+        vmlinux = self.context.modules[kernel]
+        phys = self.context.layers[vmlinux.layer_name].config["memory_layer"]
+        layer = self.context.layers[phys]
+        sections = [(layer.minimum_address, layer.maximum_address - layer.minimum_address)]
+        for h in extract_from_layer(self.context, phys, sections, self._progress_callback):
+            if not h.complete or not h.obj:
+                continue
+            msg = h.obj.get("message") or {}
+            content = msg.get("content") if isinstance(msg, dict) else None
+            for item in content or []:
+                if isinstance(item, dict) and item.get("type") == "tool_use" and item.get("name") == "Bash":
+                    tid = item.get("id")
+                    if tid in seen_ids:
+                        continue
+                    seen_ids.add(tid)
+                    command = str((item.get("input") or {}).get("command", ""))
+                    seen_cmds.add(command)
+                    yield 0, (
+                        "physical:tool_use",
+                        renderers.NotApplicableValue(),
+                        renderers.NotApplicableValue(),
+                        "-",
+                        "Bash",
+                        h.obj.get("cwd") or renderers.NotAvailableValue(),
+                        red.redact(command),
+                        str(h.obj.get("sessionId", "")),
+                        str(tid),
+                        f"{h.obj.get('timestamp', '')} @pa {h.offset:#x}",
+                    )
+        read = layer_reader(self.context, phys)
+        for off in layer.scan(
+            context=self.context,
+            scanner=scanners.BytesScanner(b"eval '"),
+            sections=sections,
+            progress_callback=self._progress_callback,
+        ):
+            for _rel, parsed in core.find_bash_wrappers(read(off - 4096, 4096 + 65536)):
+                if parsed["command"] in seen_cmds:
+                    continue
+                seen_cmds.add(parsed["command"])
+                yield 0, (
+                    "physical:spawn-argv",
+                    renderers.NotApplicableValue(),
+                    renderers.NotApplicableValue(),
+                    "-",
+                    "bash",
+                    renderers.NotAvailableValue(),
+                    red.redact(parsed["command"]),
+                    renderers.NotAvailableValue(),
+                    renderers.NotApplicableValue(),
+                    f"{parsed['cwd_file']} @pa {off:#x}",
+                )
 
     def run(self):
         return renderers.TreeGrid(
