@@ -341,7 +341,7 @@ def extract_at(
 
 def _brace_positions_backwards(u: Sequence[int], rel: int, limit: int) -> Iterator[int]:
     n = 0
-    i = rel
+    i = min(rel, len(u) - 1)
     while i >= 0 and n < limit:
         if u[i] == _LBRACE:
             n += 1
