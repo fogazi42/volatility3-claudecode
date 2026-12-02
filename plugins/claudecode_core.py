@@ -570,3 +570,44 @@ def scan_buffer(buf: bytes, base: int = 0, anchors: Sequence[str] = ANCHORS) -> 
         if h.complete:
             covered[enc] = max(covered.get(enc, -1), h.end)
         yield h
+
+
+# --------------------------------------------------------------------------------------------
+# Bash tool command lines
+# --------------------------------------------------------------------------------------------
+
+#: How Claude Code's Bash tool wraps a command on Linux (observed in 2.1.334):
+#: /bin/bash -c "source <snapshot> 2>/dev/null || true && ... && eval '<cmd>' < /dev/null && pwd -P >| /tmp/claude-XXXX-cwd"
+_EVAL_RE = re.compile(r"eval '((?:[^']|'\\'')*)' < /dev/null && pwd -P >\| (/tmp/claude-[0-9a-f]+-cwd)")
+_SNAPSHOT_RE = re.compile(r"source (\S*/\.claude/shell-snapshots/snapshot-[a-z]+-\d+-[a-z0-9]+\.sh)")
+
+
+def parse_bash_wrapper(text: str) -> Optional[Dict[str, str]]:
+    """Recover the agent's command from a Bash-tool wrapper string (argv or heap copy).
+
+    Returns ``{"command", "cwd_file", "snapshot"}`` or None. Single quotes escaped by the wrapper
+    as ``'\\''`` are restored.
+    """
+    m = _EVAL_RE.search(text)
+    if not m:
+        return None
+    snap = _SNAPSHOT_RE.search(text)
+    return {
+        "command": m.group(1).replace("'\\''", "'"),
+        "cwd_file": m.group(2),
+        "snapshot": snap.group(1) if snap else "",
+    }
+
+
+def find_bash_wrappers(buf: bytes) -> Iterator[Tuple[int, Dict[str, str]]]:
+    """Yield (offset, parsed) for every wrapper string in a buffer (UTF-8 only; argv is bytes)."""
+    for m in re.finditer(rb"eval '", buf):
+        start = max(0, m.start() - 4096)
+        window = bytes(buf[start : m.start() + 65536]).decode("utf-8", "replace")
+        rel = m.start() - start
+        parsed = parse_bash_wrapper(window[rel - 0 :]) if rel >= 0 else None
+        if parsed:
+            snap = _SNAPSHOT_RE.search(window[:rel])
+            if snap and not parsed["snapshot"]:
+                parsed["snapshot"] = snap.group(1)
+            yield m.start(), parsed
