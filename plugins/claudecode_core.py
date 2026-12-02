@@ -25,6 +25,7 @@ Secrets are never returned in clear text by any public function of this module.
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import hashlib
 import json
 import re
@@ -641,15 +642,18 @@ def parse_bash_wrapper(text: str) -> Optional[Dict[str, str]]:
 def find_bash_wrappers(buf: bytes) -> Iterator[Tuple[int, Dict[str, str]]]:
     """Yield (offset, parsed) for every wrapper string in a buffer (UTF-8 only; argv is bytes)."""
     for m in re.finditer(rb"eval '", buf):
-        start = max(0, m.start() - 4096)
-        window = bytes(buf[start : m.start() + 65536]).decode("utf-8", "replace")
-        rel = m.start() - start
-        parsed = parse_bash_wrapper(window[rel - 0 :]) if rel >= 0 else None
-        if parsed:
-            snap = _SNAPSHOT_RE.search(window[:rel])
-            if snap and not parsed["snapshot"]:
-                parsed["snapshot"] = snap.group(1)
-            yield m.start(), parsed
+        # Decode prefix and tail separately: with errors="replace" a byte offset is not a str index.
+        tail = bytes(buf[m.start() : m.start() + 65536]).decode("utf-8", "replace")
+        em = _EVAL_RE.match(tail)
+        if not em:
+            continue
+        prefix = bytes(buf[max(0, m.start() - 4096) : m.start()]).decode("utf-8", "replace")
+        snaps = _SNAPSHOT_RE.findall(prefix)
+        yield m.start(), {
+            "command": em.group(1).replace("'\\''", "'"),
+            "cwd_file": em.group(2),
+            "snapshot": snaps[-1] if snaps else "",
+        }
 
 
 # --------------------------------------------------------------------------------------------
@@ -677,3 +681,73 @@ def screen_lines(buf: bytes, hit: int, min_len: int = 8, max_len: int = 400) -> 
         if min_len <= len(line) <= max_len and line.count("�") * 4 < len(line):
             out.append(line)
     return out
+
+
+# --------------------------------------------------------------------------------------------
+# Prompts (API message objects, prompt history, last-prompt)
+# --------------------------------------------------------------------------------------------
+
+PROMPT_ANCHORS = ('"role":"user"', '"role":"assistant"', '"display":"', '"lastPrompt":"')
+_INJECTED = ("<system-reminder>", "<command-", "<local-command", "<bash-", "Caveat: ")
+
+
+def _block_texts(content) -> Iterator[Tuple[str, str]]:
+    """(kind, text) for a message ``content`` (str or list of blocks)."""
+    if isinstance(content, str):
+        yield "text", content
+        return
+    for b in content if isinstance(content, list) else []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "text" and isinstance(b.get("text"), str):
+            yield "text", b["text"]
+        elif b.get("type") == "tool_use":
+            inp = b.get("input") or {}
+            arg = inp.get("command") or inp.get("file_path") or json.dumps(inp, ensure_ascii=False)
+            yield "tool_use", f"[{b.get('name', '?')}] {arg}"
+
+
+def _when(v) -> str:
+    """ISO-8601 UTC from an epoch-milliseconds number or an ISO string; '' if neither."""
+    if isinstance(v, (int, float)) and v > 1e12:
+        return (
+            datetime.datetime.fromtimestamp(v / 1000, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[
+                :-3
+            ]
+            + "Z"
+        )
+    return v if isinstance(v, str) and re.match(r"\d{4}-\d\d-\d\dT", v) else ""
+
+
+def messages_from_obj(obj) -> Iterator[Tuple[int, str, str, str, str]]:
+    """Walk a parsed JSON value and yield (order, role, kind, text, when) for every conversation message.
+
+    ``order`` is the index inside the longest ``messages`` array seen in ``obj`` (-1 if none), so a
+    recovered API request body gives the conversation in its original order. Injected context blocks
+    (system reminders, command caveats) are skipped."""
+    stack = [(obj, -1)]
+    while stack:
+        o, idx = stack.pop()
+        if isinstance(o, list):
+            is_msgs = all(isinstance(x, dict) and x.get("role") in ("user", "assistant") for x in o) and o
+            stack.extend((x, i if is_msgs else idx) for i, x in enumerate(o))
+        elif isinstance(o, dict):
+            role = o.get("role")
+            if role in ("user", "assistant") and "content" in o:
+                for kind, text in _block_texts(o["content"]):
+                    if text.strip() and not text.lstrip().startswith(_INJECTED):
+                        yield idx, role, kind, text, ""
+                continue
+            if isinstance(o.get("display"), str) and ("sessionId" in o or "project" in o or "timestamp" in o):
+                if not o["display"].lstrip().startswith(_INJECTED):
+                    yield idx, "user", "history", o["display"], _when(o.get("timestamp"))
+            if isinstance(o.get("lastPrompt"), str):
+                yield idx, "user", "last-prompt", o["lastPrompt"], ""
+            stack.extend((v, idx) for v in o.values() if isinstance(v, (dict, list)))
+
+
+def embedded_in_source(before: bytes, enc: str) -> bool:
+    """True if the byte(s) right before an extracted object are a quote or backtick: the JSON is a
+    literal inside program text (e.g. help examples), not data the program serialized."""
+    ch = before[-2:-1] if enc == "utf-16-le" else before[-1:]
+    return ch in (b"'", b'"', b"`")
