@@ -51,6 +51,31 @@ vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecod
     --physical --pagecache --dump-dir out/
 ```
 
+Example (lab image R1-D1, Ubuntu 26.04 guest; outputs shortened, full files in `examples/`):
+
+```text
+$ vol -s symbols -p plugins -f R1-D1.elf linux.claudecode.Sessions   (columns 1-9)
+PID	PPID	COMM	Start	Binary	Version	CWD	SessionIDs	RecordsInMem
+
+$ vol ... linux.claudecode.Commands
+Source	PID	PPID	Command(redacted)	SessionID
+
+live:bash-tool	3936	3791	echo CCFV-R1-1c268558674faf92; sleep 90	4199de4d-4241-4a60-a215-7a6dfd6bdcf0
+live:child	3937	3936	sleep 90	4199de4d-4241-4a60-a215-7a6dfd6bdcf0
+
+$ vol ... linux.claudecode.Transcript --physical --pagecache --dump-dir out/   (first rows)
+Timestamp	Type	UUID	Tools	Summary(redacted)	State
+
+'),ye=Buffer.from('	last-prompt	'),ee=Buffer.from('		{"parentUuid":'),z=Buffer.from('"parentUuid":'),Z=Buffer.from('"uuid":"'),ee=Bu…	fragment
+'),z=F.length,Z=h.length,ee=y.length,ye=[],de=[],we=new Map,Ae=0,He=e.length;while(Ae<He){let sn=e.indexOf(10,Ae),Tt=sn===-1?He:sn+1;if(Tt-Ae>Z&&e[Ae]
+'),z=F.length,Z=h.length,ee=y.length,ye=[],de=[],we=new Map,Ae=0,He=e.length;while(Ae<He){let sn=e.indexOf(10,Ae),Tt=sn===-1?He:sn+1;if(Tt-Ae>Z&&e[Ae]
+2026-12-02T09:42:28.026Z	user	d8befa04-be93-479d-a79f-7f7c3b457c7f		Create a file notes.txt in this directory that contains the line CCFV-R1-1c2685…
+* 2026-12-02T09:42:28.022Z	attachment	c0b10b9d-c138-4494-a245-1450fe7961a2		{"parentUuid": "d8befa04-be93-479d-a79f-7f7c3b457c7f", "isSidechain": fals
+** 2026-12-02T09:42:28.022Z	attachment	8b31ed82-13e3-4035-8742-0ffbf17ba9ad		{"parentUuid": "c0b10b9d-c138-4494-a245-1450fe7961a2", "isSidechain": fal
+*** 2026-12-02T09:42:28.022Z	attachment	ba4e389e-857a-4d3a-ac55-b68421f3142a		{"parentUuid": "8b31ed82-13e3-4035-8742-0ffbf17ba9ad", "isSidechain": fa
+**** 2026-12-02T09:42:28.022Z	attachment	1f563071-677e-42bb-85e1-96a0b5767782		{"parentUuid": "ba4e389e-857a-4d3a-ac55-b68421f3142a", "isSidechain": f
+```
+
 All plugins accept `--pid` and `--scan-tasks` (find Claude by scanning for `task_struct`s when the task
 list is smeared, e.g. in a slow in-guest LiME image).
 
