@@ -13,6 +13,7 @@ replaced by ``[REDACTED:<kind>:<sha256[:12]>]``. There is no option that prints 
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import logging
@@ -41,6 +42,37 @@ MAX_ARGV = 256 * 1024
 # --------------------------------------------------------------------------------------------
 # Shared helpers
 # --------------------------------------------------------------------------------------------
+
+
+def boot_time_utc(context, kernel_name: str) -> Optional[datetime.datetime]:
+    """Wall-clock boot time. Uses tk_core (kernels 3.17-6.x, as volatility3 does) and falls back to
+    timekeeper_data[0] (kernel 7.0 renamed tk_core to an array of tk_data; volatility3 2.28.2 raises
+    'Unsupported' there)."""
+    vmlinux = context.modules[kernel_name]
+    try:
+        if vmlinux.has_symbol("tk_core"):
+            tk = vmlinux.object_from_symbol("tk_core").timekeeper
+        elif vmlinux.has_symbol("timekeeper_data"):
+            tk = vmlinux.object_from_symbol("timekeeper_data")[0].timekeeper
+        else:
+            return None
+        ns = int(tk.offs_real) - int(tk.offs_boot)
+    except (exceptions.InvalidAddressException, AttributeError):
+        return None
+    return datetime.datetime.fromtimestamp(ns / 1e9, tz=datetime.timezone.utc)
+
+
+def task_start_utc(context, kernel_name: str, task) -> Optional[str]:
+    """Task start time in UTC (seconds precision, like ps)."""
+    try:
+        return str(task.get_create_time())
+    except Exception:  # volatility3 2.28.2: VolatilityException('Unsupported') on kernel 7.0
+        pass
+    bt = boot_time_utc(context, kernel_name)
+    if bt is None or not task.has_member("start_boottime"):
+        return None
+    t = bt + datetime.timedelta(microseconds=int(task.start_boottime) // 1000)
+    return t.replace(microsecond=0).isoformat()
 
 
 def task_cmdline(context: interfaces.context.ContextInterface, task) -> Optional[List[str]]:
@@ -271,7 +303,7 @@ class Sessions(interfaces.plugins.PluginInterface):
                 int(task.pid),
                 int(task.get_parent_pid()),
                 comm,
-                str(task.get_create_time() or "") or renderers.NotAvailableValue(),
+                task_start_utc(self.context, kernel, task) or renderers.NotAvailableValue(),
                 exe or renderers.NotAvailableValue(),
                 claude_version(exe) or renderers.NotAvailableValue(),
                 cwd or renderers.NotAvailableValue(),
@@ -538,7 +570,9 @@ class Transcript(interfaces.plugins.PluginInterface):
                     "length": h.length,
                     "encoding": h.encoding,
                     "complete": h.complete,
-                    "uuid": (h.obj or {}).get("uuid") if h.complete else core.fragment_fields(h.text).get("uuid"),
+                    "uuid": (
+                        (h.obj or {}).get("uuid") if h.complete else core.fragment_fields(h.text).get("uuid")
+                    ),
                     "raw_sha256": hashlib.sha256(h.text.encode("utf-8", "surrogatepass")).hexdigest(),
                 }
                 for h, where in hits
