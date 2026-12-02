@@ -92,6 +92,80 @@ def account_ids(context, layer_name: str, sections, read) -> set:
     return found
 
 
+def page_index(page) -> int:
+    """page->index; kernel 7.0 renamed it to __folio_index (volatility3 2.28.2 expects .index)."""
+    for name in ("index", "__folio_index"):
+        try:
+            return int(getattr(page, name))
+        except AttributeError:
+            continue
+    raise AttributeError("struct page has neither index nor __folio_index")
+
+
+def cached_file_pages(context, kernel_name: str, inode) -> Iterator[Tuple[int, int]]:
+    """Yield (page_index, physical_address) for every cached page of ``inode``.
+
+    Folio-aware XArray walk. Kernel 7.0 caches ext4 files in large folios: one slot holds the folio
+    (struct page of its head) and the next 2^order-1 slots hold *sibling* entries
+    (xa_mk_internal(offset)). volatility3 2.28.2's walker treats a sibling as a page pointer and aborts
+    ("Invalid cached page address at 0x8"). Here siblings extend the folio and pages of a folio are
+    physically contiguous, so page k of a folio is head_paddr + k * PAGE_SIZE.
+    """
+    vmlinux = context.modules[kernel_name]
+    vlayer = context.layers[vmlinux.layer_name]
+    psz = vlayer.page_size
+    nslots = vmlinux.get_type("xa_node").child_template("slots").count
+    head = int(inode.i_mapping.dereference().i_pages.xa_head)
+
+    def is_internal(e: int) -> bool:
+        return (e & 3) == 2
+
+    def is_node(e: int) -> bool:
+        return is_internal(e) and e > 4096
+
+    def is_sibling(e: int) -> bool:
+        return is_internal(e) and e < ((nslots - 1) << 2) + 2 + 1
+
+    def leaf(entry: int, index: int, span: int):
+        if entry == 0 or entry & 1 or is_internal(entry):  # empty, value/shadow, retry/zero
+            return
+        try:
+            page = vmlinux.object("page", offset=entry, absolute=True)
+            base = int(page.to_paddr())
+        except exceptions.InvalidAddressException:
+            return
+        for k in range(span):
+            yield index + k, base + k * psz
+
+    def walk(entry: int, index: int, span: int, depth: int = 0):
+        if depth > 8:
+            return
+        if is_node(entry):
+            try:
+                node = vmlinux.object("xa_node", offset=entry & ~3, absolute=True)
+                shift = int(node.shift)
+                slots = [int(node.slots[i]) for i in range(nslots)]
+            except exceptions.InvalidAddressException:
+                return
+            siblings = {}
+            for sl in slots:
+                if is_sibling(sl):
+                    canon = sl >> 2
+                    siblings[canon] = siblings.get(canon, 0) + 1
+            for off, sl in enumerate(slots):
+                if sl == 0 or is_sibling(sl):
+                    continue
+                sub_span = (1 + siblings.get(off, 0)) << shift
+                if is_node(sl):
+                    yield from walk(sl, index + (off << shift), 1 << shift, depth + 1)
+                else:
+                    yield from leaf(sl, index + (off << shift), sub_span)
+        else:
+            yield from leaf(entry, index, span)
+
+    yield from walk(head, 0, 1)
+
+
 def task_cmdline(context: interfaces.context.ContextInterface, task) -> Optional[List[str]]:
     """argv of a task, read from mm->arg_start..arg_end (larger limit than linux.psaux)."""
     try:
@@ -536,17 +610,35 @@ class Transcript(interfaces.plugins.PluginInterface):
                 continue
             inode = ino.inode
             try:
-                pages = sorted(inode.get_pages(), key=lambda p: int(p.index))
+                if not inode.is_reg:
+                    continue
+                size_i = int(inode.i_size)
+                cached = sorted(cached_file_pages(self.context, kernel, inode))
             except exceptions.InvalidAddressException:
+                vollog.debug(f"page cache of {path} unreadable")
                 continue
-            for p in pages:
+            # Rebuild the cached part of the file (missing pages zero-filled) so that records
+            # spanning page boundaries are recovered whole; report hits by file offset.
+            if not cached:
+                continue
+            psz = vlayer.page_size
+            last = min(cached[-1][0], max(0, (size_i - 1) // psz)) if size_i else cached[-1][0]
+            buf = bytearray((last + 1) * psz)
+            pas = {}
+            for idx, pa in cached:
+                if idx > last:
+                    continue
                 try:
-                    pa = int(p.to_paddr())
-                    data = play.read(pa, vlayer.page_size, pad=True)
+                    buf[idx * psz : (idx + 1) * psz] = play.read(pa, psz, pad=True)
+                    pas[idx] = pa
                 except exceptions.InvalidAddressException:
                     continue
-                for h in core.scan_buffer(data, base=pa):
-                    yield h, f"pagecache {path} page {int(p.index)} pa {h.offset:#x}"
+            if size_i:
+                del buf[size_i:]
+            for h in core.scan_buffer(bytes(buf)):
+                idx = h.offset // psz
+                where = f"pagecache {path} off {h.offset} page {idx} pa {pas.get(idx, 0):#x}"
+                yield h, where
 
     # -- output ----------------------------------------------------------------------------------
 
