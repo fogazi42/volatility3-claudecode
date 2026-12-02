@@ -156,3 +156,23 @@ def test_token_kinds_full_and_partial():
     kinds = red.counts()
     assert kinds["anthropic-oat01"][0] == 1
     assert kinds["anthropic-oat01-partial"][0] == 1
+
+
+WRAP = (
+    "/bin/bash -c source /home/u/.claude/shell-snapshots/snapshot-bash-1796204590113-c3zudp.sh 2>/dev/null || true "
+    "&& { \\builtin unalias -- 'which'; } >/dev/null 2>&1 || true && eval 'echo it'\\''s; sleep 1' < /dev/null "
+    "&& pwd -P >| /tmp/claude-4a49-cwd"
+)
+
+
+def test_parse_bash_wrapper():
+    p = cc.parse_bash_wrapper(WRAP)
+    assert p["command"] == "echo it's; sleep 1"
+    assert p["cwd_file"] == "/tmp/claude-4a49-cwd"
+    assert p["snapshot"].endswith("snapshot-bash-1796204590113-c3zudp.sh")
+
+
+def test_find_bash_wrappers_in_blob():
+    blob = b"\x00" * 100 + WRAP.encode() + b"\x00" * 50
+    hits = list(cc.find_bash_wrappers(blob))
+    assert len(hits) == 1 and hits[0][1]["command"] == "echo it's; sleep 1"

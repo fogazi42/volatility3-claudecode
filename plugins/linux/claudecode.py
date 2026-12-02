@@ -362,7 +362,7 @@ class Commands(interfaces.plugins.PluginInterface):
         return _common_requirements() + [
             requirements.BooleanRequirement(
                 name="history",
-                description="Also list Bash tool_use commands found in Claude's memory (incl. exited ones)",
+                description="Also recover commands from Claude's memory (tool_use records, spawn strings of exited shells)",
                 default=True,
                 optional=True,
             )
@@ -375,43 +375,52 @@ class Commands(interfaces.plugins.PluginInterface):
             for t, _c, exe, _a in iter_claude_tasks(self.context, kernel, self.config.get("pid"))
         }
         red = core.Redactor()
+        seen_cmds = set()
+        # 1. live descendants of Claude (the Bash tool's shells and what they run)
         for task, chain in descendants(self.context, kernel, claude.keys()):
             comm = utility.array_to_string(task.comm)
             argv = task_cmdline(self.context, task) or []
             env = task_env(self.context, task)
-            cmd = red.redact(" ".join(argv))
+            parsed = core.parse_bash_wrapper(" ".join(argv))
+            cmd = parsed["command"] if parsed else " ".join(argv)
+            if parsed:
+                seen_cmds.add(parsed["command"])
             yield 0, (
-                "live",
+                "live:bash-tool" if parsed else "live:child",
                 int(task.pid),
                 int(task.get_parent_pid()),
                 "->".join(str(p) for p in chain),
                 comm,
                 task_cwd(task) or renderers.NotAvailableValue(),
-                cmd,
-                env.get("CLAUDECODE", "") and "CLAUDECODE=" + env.get("CLAUDECODE", ""),
+                red.redact(cmd),
+                env.get("CLAUDE_CODE_SESSION_ID", "") or renderers.NotAvailableValue(),
                 renderers.NotApplicableValue(),
+                (parsed or {}).get("cwd_file", "") or ("CLAUDECODE=1" if env.get("CLAUDECODE") else ""),
             )
         if not self.config.get("history", True):
             return
-        seen = set()
+        # 2. Claude's own memory: transcript tool_use records and spawn strings of exited shells
+        seen_ids = set()
         for pid, (task, _exe) in claude.items():
             layer_name = task.add_process_layer()
             if not layer_name:
                 continue
-            for h in extract_from_layer(self.context, layer_name, list(task.get_process_memory_sections())):
+            sections = list(task.get_process_memory_sections())
+            for h in extract_from_layer(self.context, layer_name, sections):
                 if not h.complete or not h.obj:
                     continue
                 msg = h.obj.get("message") or {}
-                for item in msg.get("content") or []:
+                content = msg.get("content") if isinstance(msg, dict) else None
+                for item in content or []:
                     if (
                         isinstance(item, dict)
                         and item.get("type") == "tool_use"
                         and item.get("name") == "Bash"
                     ):
                         tid = item.get("id")
-                        if tid in seen:
+                        if tid in seen_ids:
                             continue
-                        seen.add(tid)
+                        seen_ids.add(tid)
                         command = (item.get("input") or {}).get("command", "")
                         yield 0, (
                             "memory:tool_use",
@@ -423,7 +432,28 @@ class Commands(interfaces.plugins.PluginInterface):
                             red.redact(str(command)),
                             str(h.obj.get("sessionId", "")),
                             str(tid),
+                            str(h.obj.get("timestamp", "")),
                         )
+            read = layer_reader(self.context, layer_name)
+            for off in self.context.layers[layer_name].scan(
+                context=self.context, scanner=scanners.BytesScanner(b"eval '"), sections=sections
+            ):
+                for _rel, parsed in core.find_bash_wrappers(read(off - 4096, 4096 + 65536)):
+                    if parsed["command"] in seen_cmds:
+                        continue
+                    seen_cmds.add(parsed["command"])
+                    yield 0, (
+                        "memory:spawn-argv",
+                        renderers.NotApplicableValue(),
+                        pid,
+                        str(pid),
+                        "bash",
+                        renderers.NotAvailableValue(),
+                        red.redact(parsed["command"]),
+                        renderers.NotAvailableValue(),
+                        renderers.NotApplicableValue(),
+                        f"{parsed['cwd_file']} @va {off:#x}",
+                    )
 
     def run(self):
         return renderers.TreeGrid(
@@ -435,8 +465,9 @@ class Commands(interfaces.plugins.PluginInterface):
                 ("COMM", str),
                 ("CWD", str),
                 ("Command(redacted)", str),
-                ("Session/Env", str),
+                ("SessionID", str),
                 ("ToolUseID", str),
+                ("Extra", str),
             ],
             self._generator(),
         )
