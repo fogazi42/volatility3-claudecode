@@ -1,0 +1,5 @@
+Volatility 3 Framework 2.28.2
+
+PID	PPID	COMM	Start	Binary	Version	CWD	SessionIDs	RecordsInMem	Account(sha256[:12])	Secrets(count,sha256[:12])	Cmdline(redacted)	ClaudeEnvVars
+
+3791	3777	claude	2026-12-02T09:41:48+00:00	/home/ccfv/.local/share/claude/versions/2.1.334	2.1.334	/home/ccfv/work/R1	4199de4d-4241-4a60-a215-7a6dfd6bdcf0	18	yes 2885ca0dd469	anthropic-oat01=2 [101d16c8bdb7,6005c454a24f]; anthropic-oat01-partial=5 [1c8a5bdcbd9a,5187c79176d3,d77e03014db2,e279499756a8,e3f9a36b7d82]; anthropic-ort01=1 [df40884c1273]; anthropic-ort01-partial=1 [08f1d53bc828]; cookie=1 [9da3e52d6e3d]	claude	0
