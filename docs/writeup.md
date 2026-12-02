@@ -115,7 +115,11 @@ in the ground truth (written after the purge) are reported as unverified, not as
 - In-guest acquisition destroys evidence: in R4 the host dump recovered 57/63, AVML 41/68 and LiME (after
   AVML) 6/68; writing the images inside the guest changed 44% of all RAM pages. The plugins work on all
   three formats; on the smeared LiME task list they fall back to task_struct scanning.
-- Swap was never written in normal use (identical to baseline in every clean run).
+- Decay: in a run with light activity after exit (an `apt update`, a browser start, then 30 min idle) no
+  transcript record was left at +30 min (21/67 at exit -> 0/67), while pure idle kept 17-22/68. Acquire
+  immediately.
+- Swap never received the evidence: identical to baseline in every run, even under deliberate memory pressure
+  (Ubuntu's systemd-oomd killed the workload at 8.4 MB of swap use).
 
 ## 5. Limitations and future work
 
