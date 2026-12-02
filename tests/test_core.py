@@ -206,3 +206,10 @@ def test_identity_keys_hashed():
     dumped = json.dumps(r.raw) + r.summary
     assert "11111111-2222" not in dumped and "66666666-7777" not in dumped
     assert "[REDACTED:id-accountUuid:" in dumped
+
+
+def test_screen_lines_strip_ansi():
+    buf = b"\x00junk\x00\x1b[2K\x1b[1G\x1b[38;5;246m\xe2\x9d\xaf Use the Bash tool to run it\x1b[39m\r\nok line here\x00tail"
+    lines = cc.screen_lines(buf, buf.index(b"\x1b["))
+    assert "❯ Use the Bash tool to run it" in lines
+    assert "ok line here" in lines

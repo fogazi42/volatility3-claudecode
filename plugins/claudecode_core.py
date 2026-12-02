@@ -647,3 +647,30 @@ def find_bash_wrappers(buf: bytes) -> Iterator[Tuple[int, Dict[str, str]]]:
             if snap and not parsed["snapshot"]:
                 parsed["snapshot"] = snap.group(1)
             yield m.start(), parsed
+
+
+# --------------------------------------------------------------------------------------------
+# Screen (TUI render buffers)
+# --------------------------------------------------------------------------------------------
+
+_ANSI = re.compile(
+    r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]"
+)
+
+
+def screen_lines(buf: bytes, hit: int, min_len: int = 8, max_len: int = 400) -> List[str]:
+    """Text lines of the NUL-delimited run around ``hit`` (an ESC[ position) with ANSI stripped.
+
+    Claude Code's Ink renderer writes ANSI-escaped frames; these write buffers stay in the heap and
+    hold the conversation as displayed, even when no transcript JSON is left."""
+    start = buf.rfind(b"\x00", 0, hit) + 1
+    end = buf.find(b"\x00", hit)
+    if end < 0:
+        end = len(buf)
+    txt = _ANSI.sub("", buf[start:end].decode("utf-8", "replace"))
+    out = []
+    for line in txt.splitlines():
+        line = " ".join(line.split())
+        if min_len <= len(line) <= max_len and line.count("�") * 4 < len(line):
+            out.append(line)
+    return out

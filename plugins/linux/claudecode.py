@@ -921,4 +921,61 @@ class Transcript(interfaces.plugins.PluginInterface):
         )
 
 
-__all__ = ["Sessions", "Commands", "Transcript", "constants", "format_hints"]
+__all__ = ["Sessions", "Commands", "Transcript", "Screen", "constants", "format_hints"]
+
+
+# --------------------------------------------------------------------------------------------
+# Screen
+# --------------------------------------------------------------------------------------------
+
+
+class Screen(interfaces.plugins.PluginInterface):
+    """Conversation text as rendered by Claude Code's terminal UI, recovered from its heap.
+
+    Lines come from ANSI-escaped render/write buffers (Ink frames). They are screen-derived: no uuids,
+    no timestamps, no ordering guarantee and wrapped as displayed - lower fidelity than Transcript, but
+    they survive a purge while the process lives. Redacted like all other output."""
+
+    _required_framework_version = (2, 13, 0)
+    _version = (1, 0, 0)
+
+    @classmethod
+    def get_requirements(cls):
+        return _common_requirements() + [
+            requirements.IntRequirement(
+                name="min-copies", description="Only lines seen at least this often", default=1, optional=True
+            ),
+        ]
+
+    def _generator(self):
+        kernel = self.config["kernel"]
+        red = core.Redactor()
+        for task, _c, _e, _a in iter_claude_tasks(
+            self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
+        ):
+            layer_name = task.add_process_layer()
+            if not layer_name:
+                continue
+            read = layer_reader(self.context, layer_name)
+            counts: Dict[str, int] = {}
+            first: Dict[str, int] = {}
+            for off in self.context.layers[layer_name].scan(
+                context=self.context,
+                scanner=scanners.BytesScanner(b"\x1b["),
+                sections=safe_sections(task),
+                progress_callback=self._progress_callback,
+            ):
+                buf = read(off - 4096, 8192)
+                for line in core.screen_lines(buf, min(off, 4096)):
+                    counts[line] = counts.get(line, 0) + 1
+                    first.setdefault(line, off)
+            for line, n in sorted(counts.items(), key=lambda kv: first[kv[0]]):
+                if n < self.config.get("min-copies", 1):
+                    continue
+                yield 0, (int(task.pid), n, format_hints.Hex(first[line]), red.redact(line))
+
+    def run(self):
+        return renderers.TreeGrid(
+            [("PID", int), ("Copies", int), ("FirstVA", format_hints.Hex), ("Line(redacted)", str)],
+            self._generator(),
+        )
