@@ -2,14 +2,15 @@
 """pcverify.py DUMP PATH_IN_GUEST TRUTH_FILE : rebuild a cached file with the plugin's folio-aware walker
 and compare it byte-exactly with the ground-truth copy (prefix compare: the truth may be longer if the
 file grew after the dump). Prints sizes, hashes and the result only - no content."""
+
 import hashlib
 import sys
 
 sys.path.insert(0, "/home/bassel/ccf-vol/plugin/plugins")
-from volatility3 import framework  # noqa: E402
-from volatility3.framework import automagic, contexts, plugins  # noqa: E402
 import volatility3.plugins  # noqa: E402
 import volatility3.symbols  # noqa: E402
+from volatility3 import framework  # noqa: E402
+from volatility3.framework import automagic, contexts, plugins  # noqa: E402
 
 dump, gpath, truth = sys.argv[1:4]
 volatility3.symbols.__path__ = ["/home/bassel/ccf-vol/symbols"] + volatility3.symbols.__path__

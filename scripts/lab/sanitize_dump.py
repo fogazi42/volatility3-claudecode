@@ -9,6 +9,7 @@ Overwrites, in place in the copy and with same-length filler (so offsets stay va
    (from TRUTH_DIR/.claude.json), UTF-8 and UTF-16LE.
 Then re-scans the copy and prints counts only. Never prints a secret. Exit 1 if anything remains.
 """
+
 import json
 import mmap
 import re
@@ -21,14 +22,24 @@ def main():
     extra = [open(x).read().strip() for x in sys.argv[4:]]  # extra secret files, e.g. the guest password
     cred = json.load(open(f"{tdir}/.claude/.credentials.json"))
     oauth = cred.get("claudeAiOauth", cred)
-    toks = [v for k, v in oauth.items() if isinstance(v, str) and k in ("accessToken", "refreshToken") and len(v) > 20]
+    toks = [
+        v
+        for k, v in oauth.items()
+        if isinstance(v, str) and k in ("accessToken", "refreshToken") and len(v) > 20
+    ]
     acct = json.load(open(f"{tdir}/.claude.json")).get("oauthAccount", {}) or {}
-    ids = [v for k, v in acct.items() if isinstance(v, str) and len(v) >= 6 and k in
-           ("emailAddress", "fullName", "displayName", "organizationName", "accountUuid", "organizationUuid")]
+    ids = [
+        v
+        for k, v in acct.items()
+        if isinstance(v, str)
+        and len(v) >= 6
+        and k
+        in ("emailAddress", "fullName", "displayName", "organizationName", "accountUuid", "organizationUuid")
+    ]
     needles = set()
     for t in toks:
         needles.add(t)
-        needles.update(t[i:i + 20] for i in range(0, len(t) - 19))
+        needles.update(t[i : i + 20] for i in range(0, len(t) - 19))
     needles.update(ids)
     needles.update(e for e in extra if e)
     pats = []
@@ -43,12 +54,14 @@ def main():
     n_replaced = 0
     for r in (rx, rx16):
         for m in list(r.finditer(mm)):
-            mm[m.start():m.end()] = b"X" * (m.end() - m.start())
+            mm[m.start() : m.end()] = b"X" * (m.end() - m.start())
             n_replaced += 1
     for p in pats:
         i = mm.find(p)
         while i >= 0:
-            mm[i:i + len(p)] = (b"X" if b"\x00" not in p else b"X\x00") * (len(p) // (2 if b"\x00" in p else 1))
+            mm[i : i + len(p)] = (b"X" if b"\x00" not in p else b"X\x00") * (
+                len(p) // (2 if b"\x00" in p else 1)
+            )
             n_replaced += 1
             i = mm.find(p, i + len(p))
     mm.flush()
@@ -59,7 +72,9 @@ def main():
         while i >= 0:
             left += 1
             i = mm.find(p, i + 1)
-    print(f"tokens {len(toks)}, identity fields {len(ids)}, needles {len(pats)}; replacements {n_replaced}; remaining {left}")
+    print(
+        f"tokens {len(toks)}, identity fields {len(ids)}, needles {len(pats)}; replacements {n_replaced}; remaining {left}"
+    )
     sys.exit(1 if left else 0)
 
 

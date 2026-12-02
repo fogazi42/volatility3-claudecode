@@ -8,6 +8,7 @@ Frame format (QEMU 8.2.2 net/filter-mirror.c, _filter_send):
   size bytes buffer          (vnet header of vnet_hdr_len bytes, then the Ethernet frame)
 The file is created O_EXCL with mode 0600 and flushed after every packet.
 """
+
 import os
 import socket
 import struct
