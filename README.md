@@ -51,29 +51,29 @@ vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecod
     --physical --pagecache --dump-dir out/
 ```
 
-Example (lab image R1-D1, Ubuntu 26.04 guest; outputs shortened, full files in `examples/`):
+Example (lab image R1-D1, Ubuntu 26.04 guest; columns and rows shortened, full files in `examples/`):
 
 ```text
-$ vol -s symbols -p plugins -f R1-D1.elf linux.claudecode.Sessions   (columns 1-9)
+$ vol -s symbols -p plugins -f R1-D1.elf linux.claudecode.Sessions
 PID	PPID	COMM	Start	Binary	Version	CWD	SessionIDs	RecordsInMem
+3791	3777	claude	2026-12-02T09:41:48+00:00	/home/ccfv/.local/share/claude/versions/2.1.334	2.1.334	/home/ccfv/work/R1	4199de4d-4241-4a60-a215-7a6dfd6bdcf0	18
 
 $ vol ... linux.claudecode.Commands
 Source	PID	PPID	Command(redacted)	SessionID
-
 live:bash-tool	3936	3791	echo CCFV-R1-1c268558674faf92; sleep 90	4199de4d-4241-4a60-a215-7a6dfd6bdcf0
 live:child	3937	3936	sleep 90	4199de4d-4241-4a60-a215-7a6dfd6bdcf0
+memory:tool_use	N/A	3791	echo CCFV-R1-1c268558674faf92; sleep 90	4199de4d-4241-4a60-a215-7a6dfd6bdcf0
 
-$ vol ... linux.claudecode.Transcript --physical --pagecache --dump-dir out/   (first rows)
-Timestamp	Type	UUID	Tools	Summary(redacted)	State
-
-'),ye=Buffer.from('	last-prompt	'),ee=Buffer.from('		{"parentUuid":'),z=Buffer.from('"parentUuid":'),Z=Buffer.from('"uuid":"'),ee=Bu…	fragment
-'),z=F.length,Z=h.length,ee=y.length,ye=[],de=[],we=new Map,Ae=0,He=e.length;while(Ae<He){let sn=e.indexOf(10,Ae),Tt=sn===-1?He:sn+1;if(Tt-Ae>Z&&e[Ae]
-'),z=F.length,Z=h.length,ee=y.length,ye=[],de=[],we=new Map,Ae=0,He=e.length;while(Ae<He){let sn=e.indexOf(10,Ae),Tt=sn===-1?He:sn+1;if(Tt-Ae>Z&&e[Ae]
-2026-12-02T09:42:28.026Z	user	d8befa04-be93-479d-a79f-7f7c3b457c7f		Create a file notes.txt in this directory that contains the line CCFV-R1-1c2685…
-* 2026-12-02T09:42:28.022Z	attachment	c0b10b9d-c138-4494-a245-1450fe7961a2		{"parentUuid": "d8befa04-be93-479d-a79f-7f7c3b457c7f", "isSidechain": fals
-** 2026-12-02T09:42:28.022Z	attachment	8b31ed82-13e3-4035-8742-0ffbf17ba9ad		{"parentUuid": "c0b10b9d-c138-4494-a245-1450fe7961a2", "isSidechain": fal
-*** 2026-12-02T09:42:28.022Z	attachment	ba4e389e-857a-4d3a-ac55-b68421f3142a		{"parentUuid": "8b31ed82-13e3-4035-8742-0ffbf17ba9ad", "isSidechain": fa
-**** 2026-12-02T09:42:28.022Z	attachment	1f563071-677e-42bb-85e1-96a0b5767782		{"parentUuid": "ba4e389e-857a-4d3a-ac55-b68421f3142a", "isSidechain": f
+$ vol ... linux.claudecode.Transcript --physical --pagecache --dump-dir out/
+Timestamp	Type	Tools	Summary(redacted)	State
+2026-12-02T09:42:28.026Z	user		Create a file notes.txt in this directory that contains the line CCFV-R1-1c2685…	complete
+* 2026-12-02T09:42:28.022Z	attachment		{"parentUuid": "d8befa04-be93-479d-a79f-7f7c3b457c7f", "isSidechain": false, "a…	complete
+** 2026-12-02T09:42:28.022Z	attachment		{"parentUuid": "c0b10b9d-c138-4494-a245-1450fe7961a2", "isSidechain": false, "a…	complete
+*** 2026-12-02T09:42:28.022Z	attachment		{"parentUuid": "8b31ed82-13e3-4035-8742-0ffbf17ba9ad", "isSidechain": false, "a…	complete
+**** 2026-12-02T09:42:28.022Z	attachment		{"parentUuid": "ba4e389e-857a-4d3a-ac55-b68421f3142a", "isSidechain": false, "a…	complete
+***** 2026-12-02T09:42:28.023Z	attachment		{"parentUuid": "1f563071-677e-42bb-85e1-96a0b5767782", "isSidechain": false, "a…	complete
+****** 2026-12-02T09:42:28.023Z	attachment		{"parentUuid": "38ca7d42-e4e4-4289-ba7c-37f9b0f4da07", "isSidechain": false, "a…	complete
+******* 2026-12-02T09:42:28.023Z	attachment		{"parentUuid": "ed6fe2af-6580-4f8f-a19e-0465d66c9f7a", "isSidechain": false, "a…	complete
 ```
 
 All plugins accept `--pid` and `--scan-tasks` (find Claude by scanning for `task_struct`s when the task

@@ -1,8 +1,8 @@
 {
  "plugin": "linux.claudecode.Transcript",
  "version": "1.0.0",
- "records": 60,
- "jsonl_sha256": "39e7650d0e1b576abc7a15be023046f5011a1cb60b41fe79c11b41161991f161",
+ "records": 57,
+ "jsonl_sha256": "3b955534a17917be27b5ed6c1ffd209114d5b2b5aac6291ae3a54c466d999ab2",
  "hits": [
   {
    "where": "pid 3791 va 0x276e4f8f314",
@@ -264,51 +264,6 @@
    "complete": true,
    "uuid": null,
    "raw_sha256": "afcd67a5ce7eee1f18bbe1230509bd8c5c7a78ed34f44e3766f596d54b775e3f"
-  },
-  {
-   "where": "phys 0x26fb1e30",
-   "offset": 653991472,
-   "length": 1442257,
-   "encoding": "utf-8",
-   "complete": false,
-   "uuid": "${n}",
-   "raw_sha256": "4f4d37dd7a859e6466b91cbf43e3b40ce18490807284711d6616f8b6f5324ec8"
-  },
-  {
-   "where": "phys 0x26fb419b",
-   "offset": 654000539,
-   "length": 1433190,
-   "encoding": "utf-8",
-   "complete": false,
-   "uuid": "${n}",
-   "raw_sha256": "2f6ee11db4e825c57819b07cc6e8ff512f6408e4f12b9faccd1941b064f9d2e1"
-  },
-  {
-   "where": "phys 0x26fc55d9",
-   "offset": 654071257,
-   "length": 1362472,
-   "encoding": "utf-8",
-   "complete": false,
-   "uuid": "${n}",
-   "raw_sha256": "f88b863a7512c3d370a455d14d4301bd318ba24aead9f24ab0a3400d8a7644cf"
-  },
-  {
-   "where": "phys 0x26ff3e6a",
-   "offset": 654261866,
-   "length": 1171863,
-   "encoding": "utf-8",
-   "complete": false,
-   "uuid": "'),E=Buffer.from('",
-   "raw_sha256": "acc8533751457ec7592707c21a13b69d5410bab2b7a1a0c791085d7bdbb2f2b9"
-  },
-  {
-   "where": "phys 0x26ff4ff8",
-   "offset": 654266360,
-   "length": 1167369,
-   "encoding": "utf-8",
-   "complete": false,
-   "uuid": "'),ee=Buffer.from('",
-   "raw_sha256": "68d390f3ace3753f0888c7cd892f792478daf61d8a9003cff07d74751c49c25b"
   },
   {
    "where": "phys 0x28f15094",

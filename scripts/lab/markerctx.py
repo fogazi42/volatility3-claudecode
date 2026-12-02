@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """markerctx.py DUMP MARKERFILE : classify every raw marker hit by its surrounding bytes (counts only)."""
-import collections, mmap, re, sys
+
+import collections
+import mmap
+import re
+import sys
+
 m = open(sys.argv[2]).read().strip()
-f = open(sys.argv[1], "rb"); mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+f = open(sys.argv[1], "rb")
+mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
 rules = [
     ("transcript-record", rb'"parentUuid"'),
     ("api-request-body", rb'"messages":\[|"max_tokens"|"system":\['),
@@ -16,9 +22,10 @@ rules = [
 ]
 c = collections.Counter()
 for enc in ("utf-8", "utf-16-le"):
-    pat = m.encode(enc); i = mm.find(pat)
+    pat = m.encode(enc)
+    i = mm.find(pat)
     while i >= 0:
-        win = mm[max(0, i - 2048): i + 2048]
+        win = mm[max(0, i - 2048) : i + 2048]
         if enc != "utf-8":
             win = win.decode("utf-16-le", "ignore").encode("utf-8", "ignore")
         cat = next((n for n, r in rules if re.search(r, win)), "other")

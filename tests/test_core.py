@@ -213,3 +213,10 @@ def test_screen_lines_strip_ansi():
     lines = cc.screen_lines(buf, buf.index(b"\x1b["))
     assert "❯ Use the Bash tool to run it" in lines
     assert "ok line here" in lines
+
+
+def test_js_source_with_anchor_is_not_a_fragment():
+    js = b"\x00'),ye=Buffer.from('{\"parentUuid\":'),Z=Buffer.from('\"uuid\":\"'),q=e.indexOf(10,Ae)\x00"
+    red = cc.Redactor()
+    recs = [cc.record_from_hit(h, "x", red) for h in cc.scan_buffer(js)]
+    assert all(r is None for r in recs)

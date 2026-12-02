@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """setdisk.py OVERLAY : point vda of ccfv-ubuntu at OVERLAY and drop any stale <backingStore>
 (left behind by external snapshots), so libvirt re-probes the real chain (overlay -> base)."""
+
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
 C = ["virsh", "-c", "qemu:///system"]
 ov = sys.argv[1]
-xml = subprocess.run(C + ["dumpxml", "ccfv-ubuntu", "--inactive", "--security-info"], check=True,
-                     capture_output=True, text=True).stdout
+xml = subprocess.run(
+    C + ["dumpxml", "ccfv-ubuntu", "--inactive", "--security-info"],
+    check=True,
+    capture_output=True,
+    text=True,
+).stdout
 root = ET.fromstring(xml)
 for disk in root.iter("disk"):
     tgt = disk.find("target")

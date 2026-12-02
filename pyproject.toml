@@ -7,9 +7,11 @@ dependencies = ["volatility3>=2.28.2"]
 
 [tool.black]
 line-length = 110
+extend-exclude = "scripts/lab/score.py"
 
 [tool.ruff]
 line-length = 110
+extend-exclude = ["scripts/lab/score.py"]  # frozen scorer: kept byte-identical (sha256 in docs)
 target-version = "py39"
 
 [tool.ruff.lint]

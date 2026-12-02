@@ -251,6 +251,7 @@ def _is_record(obj) -> bool:
     return isinstance(obj.get("type"), str) and ("sessionId" in obj or "messageId" in obj)
 
 
+_UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _FIELD_RE = re.compile(
     r'"(uuid|parentUuid|sessionId|timestamp|type|cwd|version|requestId|promptId|name|id|tool_use_id|command)"'
     r'\s*:\s*(null|"(?:[^"\\]|\\.)*")'
@@ -500,8 +501,10 @@ def record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
     if not txt.startswith(FRAGMENT_STARTS):
         return None  # not the start of a JSONL record (e.g. debug-log JSON, JS source in the binary)
     f = fragment_fields(txt)
-    if not any(f.get(k) for k in ("uuid", "sessionId", "parentUuid")):
-        return None
+    if not any(
+        isinstance(f.get(k), str) and _UUID_RE.fullmatch(f[k]) for k in ("uuid", "sessionId", "parentUuid")
+    ):
+        return None  # e.g. anchor strings inside Claude's own JavaScript source
     return Record(
         f.get("uuid"),
         f.get("parentUuid"),
