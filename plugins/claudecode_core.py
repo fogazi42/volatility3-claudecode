@@ -40,7 +40,12 @@ ENCODINGS: Tuple[str, ...] = ("utf-8", "utf-16-le")
 # Anchors. The first one starts a transcript line exactly (Claude Code writes ``parentUuid``
 # first); the others are found inside records and need a backward search for the outer object.
 PRIMARY_ANCHOR = '{"parentUuid":'
-SECONDARY_ANCHORS: Tuple[str, ...] = ('"sessionId":"', '"type":"tool_use"', '"tool_use_id":"', '"messageId":"')
+SECONDARY_ANCHORS: Tuple[str, ...] = (
+    '"sessionId":"',
+    '"type":"tool_use"',
+    '"tool_use_id":"',
+    '"messageId":"',
+)
 ANCHORS: Tuple[str, ...] = (PRIMARY_ANCHOR,) + SECONDARY_ANCHORS
 
 #: A fragment is only reported if its text starts like a transcript JSONL line.
