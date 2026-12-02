@@ -220,3 +220,55 @@ def test_js_source_with_anchor_is_not_a_fragment():
     red = cc.Redactor()
     recs = [cc.record_from_hit(h, "x", red) for h in cc.scan_buffer(js)]
     assert all(r is None for r in recs)
+
+
+def test_wrapper_found_after_binary_prefix():
+    # Non-UTF-8 bytes before the wrapper used to shift the decoded index past "eval '".
+    w = (
+        b"source /home/u/.claude/shell-snapshots/snapshot-bash-1796225103478-k958v3.sh 2>/dev/null || true"
+        b" && eval 'echo it'\\''s; sleep 9' < /dev/null && pwd -P >| /tmp/claude-126a-cwd\x00"
+    )
+    buf = b"\xff\xfe\x80\xc3" * 300 + w + b"\x00" * 64
+    got = list(cc.find_bash_wrappers(buf))
+    assert len(got) == 1
+    assert got[0][1]["command"] == "echo it's; sleep 9"
+    assert got[0][1]["cwd_file"] == "/tmp/claude-126a-cwd"
+    assert got[0][1]["snapshot"].endswith("snapshot-bash-1796225103478-k958v3.sh")
+
+
+def test_messages_from_api_request_body():
+    body = {
+        "model": "m",
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "<system-reminder>ctx</system-reminder>"},
+                    {"type": "text", "text": "Create notes.txt"},
+                ],
+            },
+            {
+                "role": "assistant",
+                "content": [
+                    {"type": "tool_use", "id": "t", "name": "Bash", "input": {"command": "echo hi; sleep 9"}}
+                ],
+            },
+            {"role": "user", "content": "Read it back"},
+        ],
+    }
+    got = sorted(cc.messages_from_obj(body))
+    assert got == [
+        (0, "user", "text", "Create notes.txt", ""),
+        (1, "assistant", "tool_use", "[Bash] echo hi; sleep 9", ""),
+        (2, "user", "text", "Read it back", ""),
+    ]
+    h = list(cc.messages_from_obj({"display": "hello", "sessionId": "s", "timestamp": 1796225064123}))
+    assert h == [(-1, "user", "history", "hello", "2026-12-02T15:24:24.123Z")]
+    assert list(cc.messages_from_obj({"lastPrompt": "x"})) == [(-1, "user", "last-prompt", "x", "")]
+
+
+def test_embedded_in_source():
+    assert cc.embedded_in_source(b"x'", "utf-8")
+    assert cc.embedded_in_source(b"`\x00", "utf-16-le")
+    assert not cc.embedded_in_source(b"\x00\x12", "utf-8")
+    assert not cc.embedded_in_source(b",", "utf-8")

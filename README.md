@@ -24,6 +24,7 @@ to tie spawned shells back to a session.
 |---|---|
 | `linux.claudecode.Sessions` | One row per Claude Code process: PID, PPID, start time, binary and version, cwd, session IDs (from open files and from transcript records in its memory), number of records in memory, whether an account is present (`yes` + sha256[:12] of the accountUuid) and an inventory of secrets as counts and sha256[:12] prefixes |
 | `linux.claudecode.Commands` | Every shell the agent spawned, with its process chain back to Claude, the decoded command (`eval '<cmd>'` of the Bash-tool wrapper), the session ID from the child's environment, and the `/tmp/claude-*-cwd` file. With `--history` (default) also commands recovered from Claude's own memory: Bash `tool_use` records and spawn strings of shells that already exited; `--physical` adds the same from freed physical pages |
+| `linux.claudecode.Prompts` | What the user asked and what the agent answered or called: role-tagged API message objects (`{"role":"user",...}`), prompt-history entries (`{"display":...}`, with the time each prompt was typed) and `lastPrompt` values, from Claude's heap and, with `--physical`, freed pages (e.g. the old `history.jsonl` that purge rewrote). One row per unique text with role, kind, copy count and sources; injected system context is skipped; redacted |
 | `linux.claudecode.Screen` | The conversation as rendered by Claude Code's terminal UI, recovered from ANSI-escaped render buffers in its heap (de-duplicated lines, copy counts, first address). Screen-derived: no uuids, no ordering - but it survives `claude purge` while the process lives |
 | `linux.claudecode.Transcript` | Transcript records ordered by the `parentUuid` chain, with timestamp, type, uuid, parent, tools, an 80-character redacted summary, complete/fragment and where each copy was found. Scope: Claude's process memory (default), `--physical` (all of RAM, including freed pages) and `--pagecache` (cached pages of `~/.claude` files). `--dump-dir DIR` writes `transcript.redacted.jsonl` and `manifest.json` (offsets, encodings, SHA-256 of every recovered record) |
 
@@ -47,6 +48,7 @@ You need an ISF symbol file for the exact kernel of the memory image (see the Vo
 ```bash
 vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecode.Sessions
 vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecode.Commands
+vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecode.Prompts --physical
 vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecode.Transcript \
     --physical --pagecache --dump-dir out/
 ```
@@ -75,6 +77,9 @@ Timestamp	Type	Tools	Summary(redacted)	State
 ****** 2026-12-02T09:42:28.023Z	attachment		{"parentUuid": "38ca7d42-e4e4-4289-ba7c-37f9b0f4da07", "isSidechain": false, "a…	complete
 ******* 2026-12-02T09:42:28.023Z	attachment		{"parentUuid": "ed6fe2af-6580-4f8f-a19e-0465d66c9f7a", "isSidechain": false, "a…	complete
 ```
+
+One command for the whole case (who / asked / ran / did / when): `scripts/demo_case.sh memory.elf <symbols>`;
+see `docs/proof.md` for a worked example on an image taken after `claude purge`.
 
 All plugins accept `--pid` and `--scan-tasks` (find Claude by scanning for `task_struct`s when the task
 list is smeared, e.g. in a slow in-guest LiME image).

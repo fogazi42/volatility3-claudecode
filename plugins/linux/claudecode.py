@@ -391,12 +391,12 @@ def descendants(context, kernel_name: str, root_pids: Iterable[int]):
 
 
 def scan_layer_anchors(
-    context, layer_name: str, sections, progress_callback=None
+    context, layer_name: str, sections, progress_callback=None, anchors=None
 ) -> Iterator[Tuple[int, str, str]]:
     """Scan a layer with MultiStringScanner for every anchor in every encoding.
 
     Yields (offset, anchor_text, encoding)."""
-    pats = core.anchor_patterns()
+    pats = core.anchor_patterns(anchors) if anchors else core.anchor_patterns()
     lookup = {p: (a, e) for p, a, e in pats}
     scanner = scanners.MultiStringScanner([p for p, _, _ in pats])
     layer = context.layers[layer_name]
@@ -977,5 +977,106 @@ class Screen(interfaces.plugins.PluginInterface):
     def run(self):
         return renderers.TreeGrid(
             [("PID", int), ("Copies", int), ("FirstVA", format_hints.Hex), ("Line(redacted)", str)],
+            self._generator(),
+        )
+
+
+class Prompts(interfaces.plugins.PluginInterface):
+    """What the user asked and what the agent answered or ran, from conversation messages in memory.
+
+    Claude Code keeps the API conversation as role-tagged message objects (``{"role":"user",...}``)
+    and prompt-history entries (``{"display":...}``) in its heap. These are found by anchor scan,
+    extracted as balanced JSON and listed per unique text with role, source and copy count. Order is
+    the position in the longest recovered ``messages`` array (``-`` if unknown). Injected context
+    (system reminders) is skipped; text is redacted."""
+
+    _required_framework_version = (2, 13, 0)
+    _version = (1, 0, 0)
+
+    @classmethod
+    def get_requirements(cls):
+        return _common_requirements() + [
+            requirements.BooleanRequirement(
+                name="physical",
+                description="Also scan all physical memory (freed pages)",
+                default=False,
+                optional=True,
+            ),
+        ]
+
+    def _collect(self, layer_name, sections, source, agg):
+        read = layer_reader(self.context, layer_name)
+        covered: Dict[str, int] = {}
+        for off, a, enc in sorted(
+            scan_layer_anchors(
+                self.context, layer_name, sections, self._progress_callback, core.PROMPT_ANCHORS
+            )
+        ):
+            if off < covered.get(enc, -1):
+                continue
+            h = core.extract_at(read, off, a, enc, want_record=False)
+            if h is None or not h.complete:
+                continue
+            covered[enc] = max(covered.get(enc, -1), h.end)
+            if core.embedded_in_source(read(h.offset - 2, 2), enc):
+                continue  # an example string inside Claude's own JavaScript, not conversation data
+            for order, role, kind, text, when in core.messages_from_obj(h.obj):
+                k = (role, kind, text)
+                e = agg.setdefault(
+                    k, {"order": order, "copies": 0, "first": (source, h.offset), "src": set(), "when": ""}
+                )
+                e["when"] = e["when"] or when
+                e["copies"] += 1
+                e["src"].add(source)
+                if order >= 0 and (e["order"] < 0 or order > e["order"]):
+                    e["order"] = order
+
+    def _generator(self):
+        kernel = self.config["kernel"]
+        red = core.Redactor()
+        agg: Dict[Tuple[str, str, str], dict] = {}
+        for task, _c, _e, _a in iter_claude_tasks(
+            self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
+        ):
+            layer_name = task.add_process_layer()
+            if layer_name:
+                self._collect(layer_name, safe_sections(task), f"pid {int(task.pid)}", agg)
+        if self.config.get("physical"):
+            vmlinux = self.context.modules[kernel]
+            phys = self.context.layers[vmlinux.layer_name].config["memory_layer"]
+            layer = self.context.layers[phys]
+            self._collect(
+                phys, [(layer.minimum_address, layer.maximum_address - layer.minimum_address)], "phys", agg
+            )
+        big = 1 << 30
+        for (role, kind, text), e in sorted(
+            agg.items(),
+            key=lambda kv: (
+                kv[1]["order"] if kv[1]["order"] >= 0 else big,
+                kv[1]["when"] or "~",
+                kv[1]["first"][1],
+            ),
+        ):
+            yield 0, (
+                str(e["order"]) if e["order"] >= 0 else "-",
+                e["when"] or "-",
+                role,
+                kind,
+                e["copies"],
+                ",".join(sorted(e["src"])),
+                red.redact(text).replace("\n", " / ")[:2000],
+            )
+
+    def run(self):
+        return renderers.TreeGrid(
+            [
+                ("Order", str),
+                ("When", str),
+                ("Role", str),
+                ("Kind", str),
+                ("Copies", int),
+                ("Sources", str),
+                ("Text(redacted)", str),
+            ],
             self._generator(),
         )
