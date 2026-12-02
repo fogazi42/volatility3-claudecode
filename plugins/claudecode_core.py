@@ -77,6 +77,7 @@ _SECRET_PATTERNS: List[Tuple[str, re.Pattern[str], int]] = [
     ("api-key-header", re.compile(r"(?i)\bx-api-key\s*[:=]\s*([^\s\"',;]{16,})"), 1),
     ("cookie", re.compile(r"(?i)\b(?:sessionKey|__Secure-[A-Za-z0-9_\-]+)=([^\s;\"']{16,})"), 1),
 ]
+_ANT_KIND = re.compile(r"sk-ant-([A-Za-z0-9]{2,10})-([A-Za-z0-9_\-]+)")
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}")
 
 
@@ -108,7 +109,12 @@ class Redactor:
 
             def _sub(m: re.Match[str], kind: str = kind, grp: int = grp) -> str:
                 if grp == 0:
-                    return self._note(kind, m.group(0))
+                    k = kind
+                    if kind == "anthropic-key":
+                        km = _ANT_KIND.match(m.group(0))
+                        if km:
+                            k = "anthropic-" + km.group(1) + ("" if len(km.group(2)) >= 80 else "-partial")
+                    return self._note(k, m.group(0))
                 s, e = m.span(grp)
                 ms = m.start(0)
                 whole = m.group(0)

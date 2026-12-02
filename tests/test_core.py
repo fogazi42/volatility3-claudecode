@@ -146,3 +146,13 @@ def test_no_false_positive_on_noise():
     buf = noise(200000, 9) + b'"sessionId":"' + noise(1000, 10)
     recs = [h for h in cc.scan_buffer(buf) if h.complete]
     assert recs == []
+
+
+def test_token_kinds_full_and_partial():
+    red = cc.Redactor()
+    full = "sk-ant-oat01-" + "C" * 95
+    part = "sk-ant-oat01-" + "D" * 20
+    red.redact(f"{full} and {part}")
+    kinds = red.counts()
+    assert kinds["anthropic-oat01"][0] == 1
+    assert kinds["anthropic-oat01-partial"][0] == 1
