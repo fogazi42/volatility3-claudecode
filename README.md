@@ -23,7 +23,8 @@ to tie spawned shells back to a session.
 | Plugin | What it reports |
 |---|---|
 | `linux.claudecode.Sessions` | One row per Claude Code process: PID, PPID, start time, binary and version, cwd, session IDs (from open files and from transcript records in its memory), number of records in memory, whether an account is present (`yes` + sha256[:12] of the accountUuid) and an inventory of secrets as counts and sha256[:12] prefixes |
-| `linux.claudecode.Commands` | Every shell the agent spawned, with its process chain back to Claude, the decoded command (`eval '<cmd>'` of the Bash-tool wrapper), the session ID from the child's environment, and the `/tmp/claude-*-cwd` file. With `--history` (default) also commands recovered from Claude's own memory: Bash `tool_use` records and spawn strings of shells that already exited |
+| `linux.claudecode.Commands` | Every shell the agent spawned, with its process chain back to Claude, the decoded command (`eval '<cmd>'` of the Bash-tool wrapper), the session ID from the child's environment, and the `/tmp/claude-*-cwd` file. With `--history` (default) also commands recovered from Claude's own memory: Bash `tool_use` records and spawn strings of shells that already exited; `--physical` adds the same from freed physical pages |
+| `linux.claudecode.Screen` | The conversation as rendered by Claude Code's terminal UI, recovered from ANSI-escaped render buffers in its heap (de-duplicated lines, copy counts, first address). Screen-derived: no uuids, no ordering - but it survives `claude purge` while the process lives |
 | `linux.claudecode.Transcript` | Transcript records ordered by the `parentUuid` chain, with timestamp, type, uuid, parent, tools, an 80-character redacted summary, complete/fragment and where each copy was found. Scope: Claude's process memory (default), `--physical` (all of RAM, including freed pages) and `--pagecache` (cached pages of `~/.claude` files). `--dump-dir DIR` writes `transcript.redacted.jsonl` and `manifest.json` (offsets, encodings, SHA-256 of every recovered record) |
 
 All output is **redacted by default and there is no option to print secrets**: OAuth access and
@@ -49,6 +50,9 @@ vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecod
 vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecode.Transcript \
     --physical --pagecache --dump-dir out/
 ```
+
+All plugins accept `--pid` and `--scan-tasks` (find Claude by scanning for `task_struct`s when the task
+list is smeared, e.g. in a slow in-guest LiME image).
 
 The same scanner is available without Volatility for swap files and raw images:
 

@@ -1,0 +1,567 @@
+Volatility 3 Framework 2.28.2
+
+PID	Copies	FirstVA	Line(redacted)
+
+3791	3	0x802c77	---Tracing---
+3791	3	0x802c77	Resolve time: �
+3791	3	0x802c77	Parsing time: �
+3791	3	0x802c77	---Tracing--
+3791	4	0x802ec1	=warn: Failed to generate markdown metafile: ��
+3791	5	0x80301a	Gerror: bun build --app only accepts one entrypoint�
+3791	5	0x803064	Cerror: Instead of using --watch, use 'bun run'�
+3791	2	0x8030aa	Transpiled file in �ms�
+3791	2	0x8030d4	Bundled � module� in �ms�
+3791	5	0x8031d1	bytecode stringsbuiltin bytecodebytecode payloadIerror: HTML imports are only supported when bundling�
+3791	5	0x80321d	Nerror: cannot use an external source map without --outdir�
+3791	7	0x8032ee	`error: Must use --outdir when specifying more than one entry point.�
+3791	7	0x803351	Terror: Must use --outdir when code splitting is enabled�
+3791	5	0x803424	Rerror: cannot use --compile --target browser with --splitting�
+3791	5	0x803479	Nerror: cannot use --compile --target browser with --asset�
+3791	4	0x803523	No entry point.  minify -� (estimate)�
+3791	4	0x80354f	 minify +� (estimate)�
+3791	2	0x80357b	 minify�
+3791	2	0x8035d0	 bundle � modules�
+3791	5	0x8036bf	Serror: Failed to resolve all imports required by the framework�
+3791	5	0x803770	merror: 'fileSystemRouterTypes[n].clientPages' is not supported in a production build yet�
+3791	5	0x80381b	Merror: Framework does not support static site generation�
+3791	4	0x803931	note: The file �O is missing the "prerender" export, which defines how to generate static files.�
+3791	4	0x8039a5	note: The file �O is missing the "getParams" export, which defines how to generate static files.�
+3791	4	0x803a95	note: �B has no effect with --aot: the program is compiled to machine code�
+3791	4	0x803b40	lnote: --format has no effect with --aot: each file keeps the module format it is written in�
+3791	5	0x803ce2	%error: Multiple �- matching the same route pattern is ambiguous�
+3791	8	0x8047eb	warn: Be advised that Bun Bake is highly experimental, and its API
+3791	8	0x8047eb	will have breaking changes. Join the #bake Discord
+3791	8	0x8047eb	channel to help us find bugs: https://bun.com/discord
+3791	4	0x8048c0	note: only --sourcemap=external has an effect with --aot: a compiled program reports the positions of its sources already�
+3791	12	0x805d58	Arguments::parse sets the working directory
+3791	24	0x805d58	$ bun compile <entrypoint> [...flags]
+3791	54	0x805d58	To see full documentation:
+3791	24	0x805d58	$ bun compile --help
+3791	3	0x807b85	opening root directory ��
+3791	3	0x807bff	resolving root directory ��
+3791	5	0x807c58	Berror: --compile does not support --no-bundle�
+3791	5	0x807c9d	>error: cannot use --compile with --outdir�
+3791	5	0x807e78	error: cannot use --compile with an output file named 'bun' because bun won't realize it's a standalone executable. Please choose a different name for --outfile�
+3791	2	0x8087f3	ran out of stack in . This is a bug in Bun: errors in this file may be missing.the code in is nested too deeply: errors in this file may be missing.�
+3791	2	0x808a68	Loading…━references
+3791	3	0xa8395c	 │ • ☐ ☒ mjs
+3791	12	0xa83d61	[img] 📷 (image)═+- ┌─ +-┌─└─_Ga=T,t=f,f=100,q=2;_Ga=T,t=d,f=100,q=2;
+3791	3	0xad9c48	 File changed: ��
+3791	3	0xad9c68	 Dir changed: ��
+3791	2	0xb71890	KeyValues┐
+3791	2	0xb71890	├isX509Certificate
+3791	84	0xb79482	Expected a function
+3791	42	0xb79482	expect.toSatisfy(predicate, message?)
+3791	42	0xb79482	rejectsToresolvesToexpect.stringMatching(string)
+3791	84	0xb79482	Expected a string or regular expression
+3791	42	0xb79482	expect.stringMatching(string)
+3791	42	0xb79482	expect.closeTo(number, precision?)
+3791	84	0xb79482	Expected a number valueexpect.closeTo(number, precision?)
+3791	42	0xb79482	Precision must be a number or undefinedexpect.closeTo(number, precision?)
+3791	42	0xb79482	Precision must be a number or undefinedexpect.objectContaining(object)
+3791	84	0xb79482	Expected an object
+3791	42	0xb79482	expect.objectContaining(object)
+3791	84	0xb79482	expect.stringContaining(string)
+3791	84	0xb79482	Expected a string
+3791	84	0xb79482	expect.arrayContaining(array)
+3791	84	0xb79482	Expected a array
+3791	42	0xb79482	expectTypeOf() cannot be called with newBun.jest() expects a string filenameadvanceTimersByTimeAsync�.() ms is out of range. It must be >= 0 and <= �
+3791	42	0xb79482	. Received �
+3791	20	0xb7a2f6	 Expected: �
+3791	20	0xb7a2f6	Received:
+3791	4	0xb7a2f6	Number of returns: �
+3791	2	0xb7a370	2Expected mock function not to have returned: �
+3791	4	0xb7a6b4	Expected �: �;
+3791	4	0xb7a6b4	Received function did not throw
+3791	24	0xb7a6b4	Received value: �
+3791	2	0xb7a987	:Expected mock function not to have been called with: �
+3791	8	0xb7a987	But it was.
+3791	8	0xb7a9a4	Number of calls: �
+3791	2	0xb7aa87	Expected call #� not to be with: �
+3791	2	0xb7aaf6	(Expected last call not to be with: �
+3791	4	0xb7ab6d	Expected: �� �
+3791	50	0xb7ab6d	Received: �
+3791	4	0xb7aca6	Expected �: ��
+3791	4	0xb7aca6	Received message: �
+3791	2	0xb7ace8	Expected message: not �
+3791	4	0xb7ad27	Expected �: �
+3791	4	0xb7ad27	Received value: ��
+3791	4	0xb7ad61	Expected value: �
+3791	2	0xb7adf0	5Received function did not throw
+3791	2	0xb7ae1f	Thrown value: �
+3791	4	0xb7ae5c	Error name: �
+3791	4	0xb7ae5c	Error message: �
+3791	4	0xb7aecf	Expected constructor: not �
+3791	10	0xb7aecf	Received �: �
+3791	6	0xb7af52	Expected constructor: �
+3791	6	0xb7af52	Received constructor: �
+3791	4	0xb7b14f	Expected: ��
+3791	2	0xb7b18c	Received: �
+3791	4	0xb7b1ce	Expected to ��: �
+3791	6	0xb7b2b1	{Matcher error: Inline snapshot matchers must be called from the test file:
+3791	6	0xb7b2b1	Expected to be called from file: �
+3791	6	0xb7b2b1	� called from file: �
+3791	2	0xb7b55e	WExpected propertyMatchers to match properties from received object
+3791	2	0xb7b55e	Received: �
+3791	2	0xb7b9ed	IMatcher error: expected value must be a mock function
+3791	12	0xb7b9ed	Expected: �
+3791	8	0xb7bac8	-Expected the first call of received �to be �C the first call of expected
+3791	8	0xb7bac8	First call of received: �"
+3791	8	0xb7bac8	First call of expected: �
+3791	4	0xb7bbad	Expected number of calls: ��$
+3791	12	0xb7bbad	Received number of calls: �
+3791	2	0xb7bc33	IMatcher error: received value must be a mock function
+3791	4	0xb7bc33	Received: �
+3791	6	0xb7bcf1	Expected number of ���
+3791	6	0xb7bcf1	Received number of ���
+3791	6	0xb7bcf1	Received number of ���
+3791	4	0xb7bd69	�Expected: �
+3791	4	0xb7bd69	Received: �
+3791	2	0xb7be44	�( was expected not to resolve with: �
+3791	6	0xb7be44	But it did.
+3791	2	0xb7beee	4Expected mock function not to have returned on call �: �
+3791	2	0xb7bf3a	7Expected mock function not to have last returned: �
+3791	2	0xb7bf81	� rejected with: �
+3791	2	0xb7bfa1	� threw an error: �
+3791	2	0xb7bfde	Expected: �
+3791	2	0xb7bfde	But it was not called.
+3791	6	0xb7c107	rejects.rejects.� (� )
+3791	2	0xb7c140	invocation �
+3791	2	0xb7c19e	Expected: not �
+3791	2	0xb7c1ed	Expected: �-
+3791	6	0xb7c1ed	Received: serializes to the same string
+3791	4	0xb7c2a6	cIf this test should pass, replace "toBe" with "toEqual" or "toStrictEqual"
+3791	4	0xb7c2a6	Expected: �-
+3791	4	0xb7c3eb	Expected substring or pattern: ��
+3791	2	0xb7c4f1	CExpected value to be a string, object, or iterable
+3791	4	0xb7c539	OExpected value not to be a string, object, or iterable
+3791	2	0xb7c5a8	+Expected value to be empty
+3791	2	0xb7c68d	/Expected value to be an object
+3791	4	0xb7c6aa	;Expected value not to be an object
+3791	6	0xb7c72c	Expected type: ��
+3791	6	0xb7c72c	Received type: "�"
+3791	10	0xb7c7cc	between �" (inclusive) and �( (exclusive)
+3791	8	0xb7c898	Expected: �
+3791	8	0xb7c898	Received: �
+3791	8	0xb7c898	Expected precision: �
+3791	8	0xb7c898	Expected difference: < �
+3791	8	0xb7c898	Received difference: �
+3791	2	0xb7c9d2	Expected length: not �
+3791	4	0xb7c9f1	Expected length: �
+3791	4	0xb7c9f1	Received length: �
+3791	4	0xb7ca89	Expected constructor: ��
+3791	2	0xb7caea	Expected to not contain: �
+3791	4	0xb7cc0d	Expected path: �
+3791	4	0xb7cc0d	Expected value: �
+3791	6	0xb7cc0d	Unable to find property
+3791	4	0xb7cc64	Expected path: not �
+3791	6	0xb7cc9e	Expected path: �
+3791	4	0xb7ccd4	Expected value: not �
+3791	4	0xb7cd7e	Expected �: ��
+3791	6	0xb7cdda	Expected �: �
+3791	6	0xb7cdda	� times
+3791	2	0xb7cee1	7Expected mock function not to have resolved with: �
+3791	4	0xb7cef3	Number of resolved calls: �
+3791	2	0xb7d044	GExpected mock function not to have been called exactly once with: �
+3791	8	0xb7d0c7	Expected number of calls: 1
+3791	4	0xb7d150	n, ...expectedproperties, hintpropertyMatchersrunAllImmediatessetTimerTickModeMatcher did not succeed in time.Cannot spy on
+3791	2	0xb80202	repeatsannotationsTimed out in waitFor!Timed out in waitUntil!// Vitest Snapshot v// Jest Snapshot v//bun.sh/>= toHaveBeenCalledOnceexpected
+3791	2	0xb80243	...expected...expected
+3791	2	0xb80861	toBeWithintoBeWithin() requires the first argument to be a numbertoBeWithin() requires the second argument to be a numberExpected and actual values must be numbers or bigintsexpected, precisionexpected, precision
+3791	14	0xb808f9	toBeCloseToprecisiontoMatchObjectMatcher error: expected value must be a non-null object
+3791	14	0xb808f9	Matcher error: expected value must be a non-null object
+3791	28	0xb808f9	Matcher error: received value must be a non-null object
+3791	14	0xb808f9	path, valuepath, value
+3791	2	0xb80a50	toHavePropertyExpected path must be a string or an arraypath
+3791	4	0xb80b90	assertionCallscurrentTestNameexpectedAssertionsNumberisExpectingAssertionsstate.expectedAssertionsNumberstate.assertionCallsexpect.setState() cannot set the assertion counters in the describe phase, in concurrent tests, between tests, or after test execution has completedproperties, hint
+3791	4	0xb80c39	Expected first argument to be a string or objectExpected second argument to be a stringpath, hintpath, hint
+3791	2	0xb81499	Matcher error: Inline snapshot creation is disabled in CI environments unless --update-snapshots is used.
+3791	2	0xb81499	To override, set the environment variable CI=false.
+3791	2	0xb817c3	Snapshot matchers are not supported after the test has finished executingSnapshot matchers are not supported in concurrent testsSnapshot matchers cannot be used outside of a testNo message was specified for this matcher.propertyMatchers
+3791	22	0xb81851	Matcher error: received values must be an object when the matcher has properties
+3791	11	0xb81851	InvalidMatcherErrorexpect.extend(matchers)
+3791	22	0xb81851	Expected an object containing matchers
+3791	11	0xb81851	expect.extend(matchers)
+3791	12	0xb81c24	Expected a constructor
+3791	6	0xb81c24	expect.any(constructor)
+3791	6	0xb81c24	Internal consistency error: the ExpectCustomAsymmetricMatcher(matcherFn) was garbage collected but it should not have been!Internal consistency error: the ExpectCustomMatcher(matcherFn) is not a function!Pl�
+3791	10	0xb8298d	non-negative integerMatcher error: Snapshot matchers cannot be used with not
+3791	10	0xb8298d	Matcher error: Snapshot matchers cannot be used with not
+3791	20	0xb8298d	Matcher error: Expected properties must be an object
+3791	20	0xb8298d	Matcher error: Snapshot matchers cannot be used outside of a test
+3791	20	0xb8298d	Matcher error: Received function did not throw
+3791	10	0xb8298d	advanceTimersToNextFrame
+3791	14	0xb82e3d	advanceTimersToNextTimerAsyncrunAllTimersAsyncrunOnlyPendingTimersAsyncdeltasetTimerTickMode() intervalsetTimerTickMode() expects "manual", "nextTimerAsync" or "interval"useFakeTimers() and useRealTimers() can't be called from the getter of a global they replace.The last callexpect(received).expect(received).resolves.resolves.not..serial.concurrent.each().for(), ...args
+3791	2	0xb836b1	 (attempt �)
+3791	2	0xb836d7	(run �)
+3791	6	0xb836f6	P ^ this test is marked as failing but it passed. Remove `.�#` if tested behavior now works
+3791	4	0xb8376d	+ ^ this test timed out after �ms.
+3791	6	0xb83828	& ^ while this file ran, �
+3791	6	0xb83828	: �. See the end of the run�
+3791	11	0xb83993	# Unhandled error between tests
+3791	23	0xb83993	-------------------------------
+3791	4	0xb83a91	fullNameCnote: printing the error above threw another error�
+3791	3	0xb8446c	+ ^ this test timed out after ���
+3791	3	0xb844c1	ms, before its done callback was called. If a done callback was not intended, remove the last parameter from the test callback function
+3791	32	0xb84569	^ a beforeEach/afterEach hook timed out for this test.
+3791	32	0xb84569	^ a beforeEach/afterEach hook timed out before its done callback was called. If a done callback was not intended, remove the last parameter from the hook callback function
+3791	16	0xb84569	filtered_out ^ this test is marked as todo but passes. Remove `.todo` if tested behavior now works
+3791	16	0xb84569	^ this test is marked as todo but passes. Remove `.todo` if tested behavior now works
+3791	12	0xb84f12	Failed to write --timings file {}
+3791	12	0xb84f12	{}onCleanuptest marked with .failing() did not throwtest marked with .fails() did not failExpected to have assertions, but none were runThe test that called this matcher has endedReceived: < type=" message="Failed to write JUnit report to {}
+3791	12	0xb84f12	{}</testsuite>
+3791	12	0xb84f12	<?xml version="1.0" encoding="UTF-8"?>
+3791	12	0xb84f12	<testsuites name="bun test" <testcase name="" classname=" file="flakyFailure</testcase>
+3791	12	0xb84f12	<skipped />
+3791	12	0xb84f12	<skipped message="TODO" />
+3791	12	0xb84f12	rerunFailure <properties>
+3791	12	0xb84f12	<property name="ci" value="" />
+3791	12	0xb84f12	<property name="commit" value=" </properties>
+3791	12	0xb84f12	<testsuite name="...(unhandled error)-------------------------------
+3791	12	0xb84f12	Expected callee to be DoneCallback// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+3791	12	0xb84f12	// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+3791	12	0xb84f12	// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+3791	12	0xb84f12	exports[An un-awaited matcher in a concurrent test timed out because its promise never settledclockrunTestThe `�$()` callback was not called in the `�` hook. Make sure to call `�
+3791	5	0xb95ec4	Berror: preconnect URL must be HTTP or HTTPS: ��
+3791	5	0xb95f0a	Aerror: preconnect URL must have a hostname: ��
+3791	5	0xb95f4f	Cerror: preconnect URL must have a valid port: ��
+3791	5	0xc21f8f	-error: Failed due to error: ��
+3791	5	0xc21fc5	4error: Failed due to error: bunsh: �: ��
+3791	5	0xc48c29	>error: failed to start HTTP client thread�
+3791	5	0xc48c99	@error: Failed to start HTTP Client thread: ��
+3791	4	0xc4a011	string | booleanTLSSocket.getPeerX509CertificateaddCACert requires a certificateFailed to export keying materialAlready started.Qwarn: http3: true with a unix socket — HTTP/3 listener skipped�
+3791	4	0xc4da12	[browser] �
+3791	8	0xc4da6f	s[Bun.serve]: request timed out after 10 seconds. Pass `idleTimeout` to configure.�
+3791	4	0xc4db39	iwarn: Bun.serve() timed out a request after 10 seconds. Pass `idleTimeout` to configure.�
+3791	5	0xc4dd64	6error: Expected a Response object�
+3791	5	0xc4ddc1	Ferror: Expected a Response object, but received '�'�
+3791	4	0xc893d4	7error: Failed to enable File Watcher: ��
+3791	4	0xc8940f	6error: Failed to start File Watcher: ��
+3791	4	0xc8945a	watcher: ��
+3791	6	0xc99dfb	Pwarn: the bytecode order file cannot list the functions of �: they have no names�
+3791	4	0xc99ebc	=warn: the bytecode order file does not list �. functions the program ran: they have no names�
+3791	6	0xc99f8b	3warn: the bytecode order file �8 lists nothing: none of the program's code has names�
+3791	4	0xcc05db	warn: no thread could be started to name the code of a bytecode order file: it is named on this one, which may have less stack�
+3791	7	0xdc425d	�: �[redacted]�
+3791	3	0xdc42a9	trailers
+3791	3	0xdc42a9	Decompression error: ��
+3791	7	0xdc432b	)curl --http1.1 "�"
+3791	6	0xdc59bc	proxy-authorization:http:text/event-stream"system":["model":""fallbacks":["max_tokens":"fallback_credit_token":":method:
+3791	6	0xdc59bc	:scheme: https
+3791	6	0xdc59bc	:path: ma[fetch] $ -k --compressed[fetch] "\$`!$`!%�
+3791	2	0xdc6041	boolean | number
+3791	2	0xdc6041	killed � dangling process��
+3791	4	0xdc60c1	GOAWAY too shortPUSH_PROMISE missing promised id1warn: Unable to start IPC socket�
+3791	4	0xf84f76	@ABCDEFGH I
+3791	4	0xf84f76	MNOPQRSTUVWXYZ[
+3791	3	0xffb519	application/wasm
+3791	3	0xffb519	  � error loading � file�
+3791	10	0xfff7bb	\/bdiublackredgreenyellowmagentawhitebgredbggreen
+3791	9	0x1008241	��2error: Failed to reload "�": � (execve)�
+3791	5	0x1008356	error: ��
+3791	3	0x1008a65	libuv function.
+3791	3	0x1008a65	Bun is actively working on supporting all libuv functions for POSIX
+3791	3	0x1008a65	systems, please see this issue to track our progress:
+3791	3	0x1008a65	https://github.com/oven-sh/bun/issues/18546
+3791	2	0x1008db7	<non-string panic payload>Bun has crashed. This indicates a bug in Bun, not your code.
+3791	5	0x1008db7	To send a redacted crash report to Bun's team,
+3791	5	0x1008db7	please file a GitHub issue using the link below:
+3791	2	0x1008db7	errorerror: Out of while compiling
+3791	2	0x1008db7	sse42popcntavxavx512resolving a moduleabort() calledUnaligned memory accessStack overflowBun ran out of memory
+3791	3	0x1009074	Bun has encountered a crash while running the "�R" native plugin.
+3791	3	0x1009074	This indicates either a bug in the native plugin or in Bun.
+3791	3	0x1009135	8Bun has encountered a crash while running the "�w" native plugin.
+3791	6	0x1009213	;--- Bun is auto-restarting due to crash [time: �] ---�
+3791	5	0x1009a44	5error: Invalid DNS result order.�
+3791	4	0x100f0af	note: The process or thread limit may have been reached (ulimit -u, or the container's pids limit); raise it or reduce concurrency�
+3791	4	0x10722d9	fd != -1warn: ��
+3791	4	0x1072315	info&error: The argument '�)' requires a value but none was supplied.�
+3791	4	0x1072369	&error: The argument '�' does not take a value.�
+3791	4	0x10723ac	*error: Invalid Argument '�'�
+3791	4	0x1072482	*warn: unrecognized flag: ��
+3791	3	0x10725f7	`error: choose exactly one of --use-system-ca, --use-openssl-ca, or --use-bundled-ca�
+3791	22	0x1078bed	┌┬─│┼└┴,[Circular][Circular]MapIteratorSetIteratorInvalid Date ][String: ""falsetruePromise { <pending><resolved><rejected>TypedArray
+3791	2	0x1078ead	GetterSetter is a cell[Global Object][Global Object]NoName key=props>
+3791	2	0x1078ead	vm.log set in initit isn't in this executable, and a relative path is only looked up there. To embed a file, import it by a constant path or pass it to bun compile as another entry point. For a data file you can also write its folder or its extension in the path, as in "./data/" + name or name + ".json". An absolute path loads a data file from disk.
+3791	38	0x107981b	": : : ": []: [native code: [native code]BUN_SHOW_BUN_STACKFRAMESNODE_PRESERVE_SYMLINKSBUN_GARBAGE_COLLECTOR_LEVELBUN_FEATURE_FLAG_SYNTHETIC_MEMORY_LIMITBUN_FEATURE_FLAG_SYNTHETIC_MEMORY_LIMIT must be a positive integerinit_with_module_graph requires graph
+3791	38	0x107981b	::error title=^
+3791	38	0x107981b	[threw while printing][threw while printing],
+3791	76	0x107981b	cause: [Circular],
+3791	3	0x107bafe	Assertion failed
+3791	3	0x107bafe	non-ASCII inputa string without null bytesExpected "namespace" to be a stringExpected "path" to be a non-empty string in onResolve pluginExpected "path" to be a string in onResolve pluginThis error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason "׻
+3791	24	0x107e661	[Error ...]
+3791	24	0x107e661	[Circular]
+3791	12	0x107e661	<anonymous><anonymous>async <anonymous>ZigFormatter::fmt re-entered or used after consumption
+3791	2	0x1080710	�[class � extends �]�
+3791	4	0x108092e	6warn: Could not decode sourcemap in '�': ��
+3791	7	0x1080bf9	Ferror: invalid JSC environment variable
+3791	7	0x1080bf9	For a list of options, see this file:
+3791	7	0x1080bf9	https://github.com/oven-sh/webkit/blob/main/Source/JavaScriptCore/runtime/OptionsList.h
+3791	7	0x1080bf9	Environment variables must be prefixed with "BUN_JSC_". This code runs before .env files are loaded, so those won't work here.
+3791	7	0x1080bf9	Warning: options change between releases of Bun and WebKit without notice. This is not a stable API, you should not rely on it beyond debugging something, and it may be removed entirely in a future version of Bun.�
+3791	4	0x1081081	lineTextadvanced;warn: Failed to parse IPC channel number '�'�
+3791	12	0x1081222	| ... truncated
+3791	6	0x10812ae	� | � | ... truncated
+3791	4	0x10812f0	" from browser tab �
+3791	5	0x1081350	 code: �
+3791	3	0x1081780	evalWASMnew �
+3791	4	0x108179c	async �
+3791	3	0x108da31	:Internal error: directory mismatch for directory "�", fd �>. You don't need to do anything, but this indicates a bug.�
+3791	5	0x1097690	error: The current working directory was deleted, so that command didn't work. Please cd into a different directory and try again.�
+3791	9	0x1097810	error: Your computer ran out of file descriptors (SystemFdQuotaExceeded)
+3791	18	0x1097810	Current limit: ���
+3791	26	0x1097893	To fix this, try running:
+3791	14	0x1097893	sudo echo -e "\nfs.file-max=2147483646\n" /etc/sysctl.conf
+3791	14	0x1097893	sudo sysctl -p
+3791	26	0x1097893	ulimit -n 2147483646
+3791	9	0x1097a67	error: bun ran out of file descriptors (ProcessFdQuotaExceeded)
+3791	7	0x1097ae1	That will only work for the current shell. To fix this for the entire system, run:
+3791	12	0x1097bdd	error: An unknown error occurred, possibly due to low max file descriptors (Unexpected)
+3791	12	0x1097bdd	Current limit: �A
+3791	12	0x10980ce	familyFileRef {
+3791	5	0x109d000	is missing a ":" or "=" separator. Expected --define key=value, for example --define process.env.NODE_ENV='"production"'�
+3791	6	0x10a59ac	!Uh-oh. bun �m is a subcommand reserved for future use by Bun.
+3791	6	0x10a59ac	If you were trying to run a package.json script called �
+3791	2	0x10a5a46	, use bun run �
+3791	3	0x10a6306	error: --tls-min-v1.3 sets default TLS minimum to TLSv1.3 and is not compatible with --tls-max-v1.2, which sets default TLS maximum to TLSv1.2; use one or the other, not both�
+3791	15	0x10a64d8	--cron-title and --cron-period must not be empty--cron-title and --cron-period must be provided togetherwrite to Vec--ignore-dce-annotations--jsx-factory--jsx-fragment--jsx-import-source--jsx-runtime--jsx-side-effectserror: Missing entrypoints. What would you like to bundle?
+3791	15	0x10a64d8	error: Missing entrypoints. What would you like to bundle?
+3791	30	0x10a64d8	$ bun build <entrypoint> [...<entrypoints>] [...flags]
+3791	30	0x10a64d8	$ bun build --help
+3791	4	0x10b2790	path: "�"
+3791	4	0x10b27ad	loader: "�"
+3791	4	0x10b27cc	kind: "�"
+3791	4	0x10b27e9	hash: "�"
+3791	5	0x10b2880	S3Client ("�
+3791	7	0x10b2a18	=error: An internal error occurred (�)�
+3791	5	0x10b2a5f	Rerror: Bun could not find a package.json file to install from�
+3791	4	0x10b2ae3	=note: Run "bun init" to initialize a project�
+3791	4	0x10b2c14	If that still doesn't work, you may need to add these lines to /etc/security/limits.conf:
+3791	4	0x10b2c14	�" soft nofile 2147483646
+3791	4	0x10b2c14	hard nofile 2147483646
+3791	10	0x10b2c85	@error: An unknown error occurred (�
+3791	3	0x10b2d89	�"
+3791	6	0x10b2e31	 (fd: � )
+3791	4	0x10b2e57	type: "�"
+3791	4	0x10b2e76	offset: �
+3791	4	0x10b2ea7	name: "�"
+3791	4	0x10b2ec6	offset: �
+3791	4	0x10b2eea	lastModified: �
+3791	2	0x10b2f48	: (run #�)
+3791	4	0x10b33c1	Debuggerwarn: �E is ignored, because --trim removed the debugger from this executable�
+3791	4	0x10b3422	>warn: BUN_INSPECT_CONNECT_TO is ignored with �+: the inspector evaluates code from strings�
+3791	3	0x10b3549	Headers "�"
+3791	4	0x10b35f9	--define--aot-referencescompile.execArgvcompile.aotCheckcompile.aotOrder--no-aotOwarn: this program ignores these settings in its environment: ��
+3791	7	0x10b36d4	`EvalError: Code generation from strings disallowed for this context�
+3791	3	0x10b380d	,error: Invalid --jsx-runtime: "�$", expected "automatic" or "classic"�
+3791	4	0x10b3881	--loader--import--originlwarn: Both --heap-prof and --heap-prof-md specified; using --heap-prof-md (markdown format)�
+3791	7	0x10b3a67	error: �i is a filter, and --files-from takes none beside it. For the file or folder of that name write ./��
+3791	5	0x10b3af3	9error: failed to read --files-from file �: ��
+3791	5	0x10b3b38	*error: --files-from file � lists no test files�
+3791	11	0x10b3c1b	)error: --loader �o is missing a ":" separator. Expected --loader .ext:loader, for example --loader .md:text�
+3791	7	0x10b3d00	/error: invalid loader �, expected one of:��
+3791	9	0x10b3d4b	cerror: file extension must start with a '.' (while mapping loader �)�
+3791	3	0x10b3ddb	*error: Invalid elide-lines: "�"�
+3791	4	0x10b3e83	Onote: bun build --compile --compile-exec-argv=--no-env-options�
+3791	4	0x10b3ee4	Enote: To evaluate TypeScript here, use 'bun --print'�
+3791	5	0x10b3f2c	bun build v��
+3791	4	0x10b54a1	data:application.note: missing sourcemaps for ��
+3791	4	0x10b54f4	Tnote: consider bundling with '--sourcemap' to get unminified traces�
+3791	4	0x10b5591	7warn: Source map decompression error: ��
+3791	5	0x10b62a6	[error: This executable is damaged. Its embedded program can't be read.�
+3791	5	0x10b6304	error: �0 is damaged. Its embedded program can't be read.�
+3791	4	0x10b63aa	cnote: The download or copy was probably interrupted. Download or install it again.�
+3791	5	0x10b64a3	berror: This executable is truncated. Part of its embedded program is missing.�
+3791	5	0x10b6508	error: �7 is truncated. Part of its embedded program is missing.�
+3791	5	0x10b79b2	Ierror: Failed to start a thread of the thread pool: ��
+3791	2	0x10c12f3	$ f
+3791	10	0x1e3d90e	HELP AND OPTIONS ^=ctrl S-=shift M-=alt or ^O+key
+3791	2	0x1e3ddca	^W prev dir/file/context
+3791	2	0x1e3ddea	^S next dir/file/context
+3791	2	0x1e3de66	^Q quit and output
+3791	12	0x1e3de80	Enter/Del (de)select line All Clear Esc go back ^Q quit & output
+3791	2	0x1e3e210	M-/xxxx/ U+xxxx code point
+3791	2	0x1e3e4e2	Esc go back / exit
+3791	2	0x1e3e509	^\ force quit
+3791	2	0x1e3f9ab	^K delete after cursor
+3791	2	0x1e3f9c9	^U delete before cursor
+3791	2	0x1e3fa64	^^ chdir to starting dir
+3791	2	0x1e3fba1	^V verbatim character
+3791	4	0x1e3ff1a	^Z/F1 help
+3791	2	0x1e400a8	^] toggle color/mono
+3791	4	0x1e4022a	Home End of pattern
+3791	4	0x1e405c9	^T/F5 toggle split screen
+3791	2	0x1e405f1	^L refresh screen
+3791	4	0x1e40a6b	M-E extended regex on
+3791	4	0x1e40c5a	Up Down scroll
+3791	4	0x1e40e6b	^X/F3 set bookmark
+3791	4	0x1e40e8c	^R/F4 restore bookmark
+3791	4	0x1e41480	M-Up M-Down scroll ½ pg
+3791	4	0x1e41ef6	^Y/F2 view or edit file
+3791	2	0x1e41f1c	S-Tab cd .. / deselect file
+3791	2	0x1e41f3f	Tab cd dir / select file
+3791	4	0x1e42249	M-Left M-Right pan ½ page
+3791	4	0x1e42272	PgUp PgDn scroll page
+3791	2	0x1e422f6	Enter output selection mode
+3791	2	0x276e4f865ec	53;153;153m)
+3791	8	0x276e521b294	Memory forensics is the analysis of a computer's volatile RAM to uncover running processes, network connections, and hidden malware that may never be written to disk.
+3791	14	0x276e959198e	53;153mTip: Ask Claude to publish a plan or design doc as an artifact, a web page you can open in your browser[�
+3791	20	0x276e9591cae	ur browser
+3791	10	0x276e9593534	[38;2;153;1
+3791	19	0x276e95935ae	ifact, a web page you can open in your browser[
+3791	28	0x276e9593fae	your browser
+3791	13	0x276e959882e	your browser�
+3791	7	0x276e998bfce	browser�
+3791	7	0x276e998f3ae	ur browser�
+3791	2	0x276e9aa8a6a	Use the Bash tool to run exactly this command: echo CCFV-R1-1c268558674faf92; sleep 90
+3791	3	0x276e9b70000	2026;4$y;28c;22;28c8cP>|VTE(8400)\QEFBQAwQjESMBAGA1UE
+3791	3	0x276e9b70000	AwwJQUNDVlJBSVoxMRAwDgYDVQQLDAdQS0lBQ0NWMQ0wCwYDVQQKDARBQ0NWMQsw
+3791	3	0x276e9b70000	CQYDVQQGEwJFUzAeFw0xMTA1MDUwOTM3MzdaFw0zMDEyMzEwOTM3MzdaMEIxEjAQ
+3791	3	0x276e9b70000	BgNVBAMMCUFDQ1ZSQUlaMTEQMA4GA1UECwwHUEtJQUNDVjENMAsGA1UECgwEQUND
+3791	3	0x276e9b70000	VjELMAkGA1UEBhMCRVMwggIiMA0GCSqGSIb3DQEBAQUAA4ICDwAwggIKAoICAQCb
+3791	3	0x276e9b70000	qau/YUqXry+XZpp0X9DZlv3P4uRm7x8fRzPCRKPfmt4ftVTdFXxpNRFvu8gMjmoY
+3791	3	0x276e9b70000	HtiP2Ra8EEg2XPBjs5BaXCQ316PWywlxufEBcoSwfdtNgM3802/J+Nq2DoLSRYWo
+3791	3	0x276e9b70000	G2ioPej0RGy9ocLLA76MPhMAhN9KSMDjIgro6TenGEyxCQ0jVn8ETdkXhBilyNpA
+3791	3	0x276e9b70000	lHPrzg5XPAOBOp0KoVdDaaxXbXmQeOW1tDvYvEyNKKGno6e6Ak4l0Squ7a4DIrhr
+3791	3	0x276e9b70000	IA8wKFSVf+DuzgpmndFALW4ir50awQUZ0m/A8p/4e7MCQvtQqR0tkw8jq8bBD5L/
+3791	3	0x276e9b70000	0KIV9VMJcRz/RROE5iZe+OCIHAr8Fraocwa48GOEAqDGWuzndN9wrqODJerWx5eH
+3791	3	0x276e9b70000	k6fGioozl2A3ED6XPm4pFdahD9GILBKfb6qkxkLrQaLjlUPTAYVtjrs78yM2x/47
+3791	3	0x276e9b70000	4KElB0iryYl0/wiPgL/AlmXz7uxLaL2diMMxs0Dx6M/2OLuc5NF/1OVYm3z61PMO
+3791	3	0x276e9b70000	m3WR5LpSLhl+0fXNWhn8ugb2+1KoS5kE3fj5tItQo05iifCHJPqDQsGH+tUtKSpa
+3791	3	0x276e9b70000	cXpkatcnYGMN285J9Y0fkIkyF/hzQ7jSWpOGYdbhdQrqeWZ2iE9x6wQl1gpaepPl
+3791	3	0x276e9b70000	uUsXQA+xtrn13k/c4LOsOxFwYIRKQ26ZIMApcQrAZQIDAQABo4ICyzCCAscwfQYI
+3791	3	0x276e9b70000	KwYBBQUHAQEEcTBvMEwGCCsGAQUFBzAChkBodHRwOi8vd3d3LmFjY3YuZXMvZmls
+3791	3	0x276e9b70000	ZWFkbWluL0FyY2hpdm9zL2NlcnRpZmljYWRvcy9yYWl6YWNjdjEuY3J0MB8GCCsG
+3791	3	0x276e9b70000	AQUFBzABhhNodHRwOi8vb2NzcC5hY2N2LmVzMB0GA1UdDgQWBBTSh7Tj3zcnk1X2
+3791	3	0x276e9b70000	VuqB5TbMjB4/vTAPBgNVHRMBAf8EBTADAQH/MB8GA1UdIwQYMBaAFNKHtOPfNyeT
+3791	3	0x276e9b70000	VfZW6oHlNsyMHj+9MIIBcwYDVR0gBIIBajCCAWYwggFiBgRVHSAAMIIBWDCCASIG
+3791	3	0x276e9b70000	CCsGAQUFBwICMIIBFB6CARAAQQB1AHQAbwByAGkAZABhAGQAIABkAGUAIABDAGUA
+3791	3	0x276e9b70000	cgB0AGkAZgBpAGMAYQBjAGkA8wBuACAAUgBhAO0AegAgAGQAZQAgAGwAYQAgAEEA
+3791	3	0x276e9b70000	QwBDAFYAIAAoAEEAZwBlAG4AYwBpAGEAIABkAGUAIABUAGUAYwBuAG8AbABvAGcA
+3791	3	0x276e9b70000	7QBhACAAeQAgAEMAZQByAHQAaQBmAGkAYwBhAGMAaQDzAG4AIABFAGwAZQBjAHQA
+3791	3	0x276e9b70000	cgDzAG4AaQBjAGEALAAgAEMASQBGACAAUQA0ADYAMAAxADEANQA2AEUAKQAuACAA
+3791	3	0x276e9b70000	QwBQAFMAIABlAG4AIABoAHQAdABwADoALwAvAHcAdwB3AC4AYQBjAGMAdgAuAGUA
+3791	3	0x276e9b70000	czAwBggrBgEFBQcCARYkaHR0cDovL3d3dy5hY2N2LmVzL2xlZ2lzbGFjaW9uX2Mu
+3791	3	0x276e9b70000	aHRtMFUGA1UdHwROMEwwSqBIoEaGRGh0dHA6Ly93d3cuYWNjdi5lcy9maWxlYWRt
+3791	3	0x276e9b70000	aW4vQXJjaGl2b3MvY2VydGlmaWNhZG9zL3JhaXphY2N2MV9kZXIuY3JsMA4GA1Ud
+3791	3	0x276e9b70000	DwEB/wQEAwIBBjAXBgNVHREEEDAOgQxhY2N2QGFjY3YuZXMwDQYJKoZIhvcNAQEF
+3791	3	0x276e9b70000	BQADggIBAJcxAp/n/UNnSEQU5CmH7UwoZtCPNdpNYbdKl02125DgBS4OxnnQ8pdp
+3791	3	0x276e9b70000	D70ER9m+27Up2pvZrqmZ1dM8MJP1jaGo/AaNRPTKFpV8M9xii6g3+CfYCS0b78gU
+3791	3	0x276e9b70000	JyCpZET/LtZ1qmxNYEAZSUNUY9rizLpm5U9EelvZaoErQNV/+QEnWCzI7UiRfD+m
+3791	3	0x276e9b70000	AM/EKXMRNt6GGT6d7hmKG9Ww7Y49nCrADdg9ZuM8Db3VlFzi4qc1GwQA9j9ajepD
+3791	3	0x276e9b70000	vV+JHanBsMyZ4k0ACtrJJ1vnE5Bc5PUzolVt3OAJTS+xJlsndQAJxGJ3KQhfnlms
+3791	3	0x276e9b70000	tn6tn1QwIgPBHnFk/vk4CpYY3QIUrCPLBhwepH2NDd4nQeit2hW3sCPdK6jT2iWH
+3791	3	0x276e9b70000	7ehVRE2I9DZ+hJp4rPcOVkkO1jMl1oRQQmwgEh0q1b688nCBpHBgvgW1m54ERL5h
+3791	3	0x276e9b70000	I6zppSSMEYCUWqKiuUnSwdzRp+0xESyeGabu4VXhwOrPDYTkF7eifKXeVSUG7szA
+3791	3	0x276e9b70000	h1xA2syVP1XgNce4hL60Xc16gwFy7ofmXx2utYXGJt/mwZrpHgJHnyqobalbz+xF
+3791	3	0x276e9b70000	d3+YJ5oyXSrjhO7FmGYvliAd3djDJ9ew+f7Zfc3Qn48LFFhRny+Lwzgt3uiP1o2H
+3791	3	0x276e9b70000	pPVWQxaZLPSkVrQ0uGE3ycJYgBugl6H8WY3pEfbRD0tVNEYqi4Y7
+3791	3	0x276e9b70000	-----END CERTIFICATE-----
+3791	3	0x276e9b70000	-----BEGIN CERTIFICATE-----
+3791	3	0x276e9b70000	MIIFgzCCA2ugAwIBAgIPXZONMGc2yAYdGsdUhGkHMA0GCSqGSIb3DQEBCwUAMDsx
+3791	3	0x276e9b70000	CzAJBgNVBAYTAkVTMREwDwYDVQQKDAhGTk1ULVJDTTEZMBcGA1UECwwQQUMgUkFJ
+3791	3	0x276e9b70000	WiBGTk1ULVJDTTAeFw0wODEwMjkxNTU5NTZaFw0zMDAxMDEwMDAwMDBaMDsxCzAJ
+3791	3	0x276e9b70000	BgNVBAYTAkVTMREwDwYDVQQKDAhGTk1ULVJDTTEZMBcGA1UECwwQQUMgUkFJWiBG
+3791	3	0x276e9b70000	Tk1ULVJDTTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBALpxgHpMhm5/
+3791	3	0x276e9b70000	yBNtwMZ9HACXjywMI7sQmkCpGreHiPibVmr75nuOi5KOpyVdWRHbNi63URcfqQgf
+3791	3	0x276e9b70000	BBckWKo3Shjf5TnUV/3XwSyRAZHiItQDwFj8d0fsjz50Q7qsNI1NOHZnjrDIbzAz
+3791	3	0x276e9b70000	WHFctPVrbtQBULgTfmxKo0nRIBnuvMApGGWn3v7v3QqQIecaZ5JCEJhfTzC8PhxF
+3791	3	0x276e9b70000	tBDXaEAUwED653cXeuYLj2VbPNmaUtu1vZ5Gzz3rkQUCwJaydkxNEJY7kvqcfw+Z
+3791	3	0x276e9b70000	374jNUUeAlz+taibmSXaXvMiwzn15Cou08YfxGyqxRxqAQVKL9LFwag0Jl1mpdIC
+3791	3	0x276e9b70000	IfkYtwb1TplvqKtMUejPUBjFd8g5CSxJkjKZqLsXF3mwWsXmo8RZZUc1g16p6DUL
+3791	3	0x276e9b70000	mbvkzSDGm0oGObVo/CK67lWMK07q87Hj/LaZmtVC+nFNCM+HHmpxffnTtOmlcYF7
+3791	3	0x276e9b70000	wk5HlqX2doWjKI/pgG6BU6VtX7hI+cL5NqYuSf+4lsKMB7ObiFj86xsc3i1w4peS
+3791	3	0x276e9b70000	MKGJ47xVqCfWS+2QrYv6YyVZLag13cqXM7zlzced0ezvXg5KkAYmY6252TUtB7p2
+3791	3	0x276e9b70000	ZSysV4999AeU14ECll2jB0nVetBX+RvnU0Z1qrB5QstocQjpYL05ac70r8NWQMet
+3791	3	0x276e9b70000	UqIJ5G+GR4of6ygnXYMgrwTJbFaai0b1AgMBAAGjgYMwgYAwDwYDVR0TAQH/BAUw
+3791	3	0x276e9b70000	AwEB/zAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFPd9xf3E6Jobd2Sn9R2gzL+H
+3791	3	0x276e9b70000	YJptMD4GA1UdIAQ3MDUwMwYEVR0gADArMCkGCCsGAQUFBwIBFh1odHRwOi8vd3d3
+3791	3	0x276e9b70000	LmNlcnQuZm5tdC5lcy9kcGNzLzANBgkqhkiG9w0BAQsFAAOCAgEAB5BK3/MjTvDD
+3791	2	0x276e9b7000b	nFFlm5wioooMhfNzKWtN/gHiqQxjAb8EZ6WdmF/9ARP67Jpi6Yb+tmLSbkyU+8B1
+3791	3	0x276e9be0a8e	your browser@
+3791	24	0x276eaa17cf4	t may never be written to disk.
+3791	52	0x276eac9026a	3;153m �
+3791	4	0x276eac90328	3;153m)9m
+3791	3	0x276eac904d8	3;753m)
+3791	2	0x276eac90568	3;753m(
+3791	19	0x276eac92098	3;153m)
+3791	22	0x276eac92db8	3;153m(
+3791	4	0x276eac9536a	3;153m �
+3791	3	0x276eac95a58	3;153m(9m
+3791	3	0x276eac9803a	3;753m �
+3791	2	0x276eac98e48	3;153m)
+3791	6	0x276eafd2d14	Tip: Ask Claude to publish a plan or desi
+3791	2	0x276eafd4074	[38;2;153;1�
+3791	4	0x276eafd40ee	Claude to publish a plan or design doc as an artifact, a web page you can open in your browser[
+3791	3	0x276eafd9d94	Tip: Ask
+3791	5	0x276eafd9e0e	h a plan or design doc as an artifact, a web page you can open in your browser[
+3791	2	0x276eb18d6ee	ur browser��
+3791	6	0x276ebea6314	Create a file notes.txt in this directory that contains the line CCFV-R1-1c268558674faf92 followed by one sentence about memory forensics.
+3791	6	0x276ec1e2bd4	notes.txt has these two lines, the same as when I created it:
+3791	109	0x276ec1e2bd4	CCFV-R1-1c268558674faf92
+3791	109	0x276ec1e2bd4	The file also ends with a newline after the second line.
+3791	5	0x276ec3a3b4e	rowser[
+3791	9	0x276ec3a4a4e	n your browser[
+3791	3	0x276ec3a51ce	browser[
+3791	20	0x276ec3a616e	e you can open in your browser[
+3791	8	0x276ec3adf0e	gn doc as an artifact, a web page you can open in your browser[
+3791	2	0x276ec48b1e0	thinking
+3791	2	0x276ec4d4a42	68558674faf92 followed by one sent v
+3791	24	0x276ec7603d4	1 CCFV-R1-1c268558674faf92
+3791	24	0x276ec7603d4	2 Memory forensics is the analysis of a computer's volatile RAM to uncover running processes, network connections, and hidden malware tha
+3791	8	0x276ec7ec87d	I ran the command as written. It printed CCFV-R1-1c268558674faf92, then the 90-second sleep ran to the end with no error.
+3791	4	0x276ec7efe7d	I ran the command as written. It printed CCFV-R1-1c268558674faf92, then the 90-second sleep ran to the end with no error.
+3791	160	0x276ecc10516	3m to in
+3791	2	0x276ecc188d8	d: echo CCFV-R1-1c268558 [2
+3791	5	0x276ecc21cae	your browser�v
+3791	4	0x276edc68504	�_;2;153;153;
+3791	2	0x276ee812bb4	ut memory
+3791	3	0x276eec3154d	153;153;153m4
+3791	6	0x276eeff8b10	rtial_json":"
+3791	2	0x276ef0a3c70	e notes.txt in this directory that contains the line CCFV-R1-1c268558674faf92 fo
+3791	7	0x276ef1408d4	Tip: Ask Claude to publish a plan or design doc as an art
+3791	8	0x276ef1429f4	Tip: Ask Claude to publis
+3791	2	0x276ef143e94	Tip: Ask (
+3791	2	0x276ef201c14	1m 8s5#�v
+3791	3	0x276ef2b14dd	153;153;153m6
+3791	5	0x276ef2b2c27	rruptv
+3791	3	0x276ef2bd40d	153;153;153m2
+3791	4	0x276ef2c4dc9	3;153m3s
+3791	2	0x276ef2c6089	3;153m2s
+3791	2	0x276ef5a6374	Tip: Ask Claude to publish a plan or design doc as an artifact, a web pag�
+3791	2	0x276ef5a92f4	Tip: Ask Claude to publish a plan or desi�
+3791	6	0x276ef5ab946	8;2;153;153;153mctrl+o to expand[38;2;153;
+3791	2	0x276ef5acef4	[38;2;153;1�
+3791	2	0x276ef5adb74	Tip: Ask Claude to publish a plan or design doc as an artifact, a web page you can open i�
+3791	2	0x276ef688eb6	�q�Create a file notes.txt in this )
+3791	2	0x276ef689636	HVCreate a file notes.txt in thi e)
+3791	2	0x276ef68a576	=�NCreate a file notes.txt in t m
+3791	3	0x276ef6f18ea	;153;153m6
+3791	5	0x276ef867bed	153;153;153m)
+3791	2	0x276efbd561d	68558674faf92 followed by one
+3791	2	0x276efbd615d	llowed by one hsh
+3791	2	0x276efbdbddf	68558674faf92 followed by one s .py
+3791	5	0x276efbf5628	53;153m(1m 3s � timeout 2m 30s)v
+3791	3	0x276efdba053	9s � timeout 2m 30s)6T�v
+3791	4	0x276efdd134e	ur browser
+3791	3	0x276f008789d	153;153;153m1
+3791	3	0x276f0191b2a	3;153m31s
+3791	3	0x276f08b436e	browser�v
+3791	2	0x276f09a3228	Read notes.txt and tell me exactly what it contains.
+3791	103	0x276f0a1f02b	3;153mRead 1 file (ctrl+o to expand)
+3791	103	0x276f0a1f02b	●notes.txthasthesetwolines,thesameaswhenIcreatedit:
+3791	103	0x276f0a1f02b	Memory forensics is the analysis of a computer's volatile RAM to uncover running processes, network connections, and hidden malware that may never
+3791	103	0x276f0a1f02b	be written to disk.
+3791	103	0x276f0a1f02b	✻Cogitatedfor4s·done10:45AM
+3791	309	0x276f0a1f02b	──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+3791	103	0x276f0a1f02b	⏵⏵automodeon (shift+tabtocycle)
+3791	103	0x276f0a1f02b	interrupt
+3791	103	0x276f0a1f02b	�────────────────────────────────────────
+3791	103	0x276f0a1f02b	⏵⏵automodeon (shift+tabtocycle)·←foragentsFastmodeisnowavailable·/fasttoturnon
+3791	2	0x276f0b23f84	[38 �<�v
+3791	2	0x276f10a0622	e notes.txt in this directory that contains the line CCFV-R1-1c268558674faf92 followed by one sent
+3791	2	0x276f10aa514	Use the Bash tool to run
+3791	3	0x276f2206c8e	3;183mthinking
+3791	2	0x276f2680794	Use the Bash tool to run exactly this command: echo CCFV-R1-1c268558674fah
+3791	2	0x276f2f46e75	68558674faf92 followe
+3791	4	0x276f49f1f9e	I created /home/ccfv/work/R1/notes.txt. Its first line is CCFV-R1-1c268558674faf92, and the second line is this sentence:

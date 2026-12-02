@@ -1,0 +1,7 @@
+Volatility 3 Framework 2.28.2
+
+Source	PID	PPID	Chain	COMM	CWD	Command(redacted)	SessionID	ToolUseID	Extra
+
+live:bash-tool	3936	3791	3791->3936	bash	/home/ccfv/work/R1	echo CCFV-R1-1c268558674faf92; sleep 90	4199de4d-4241-4a60-a215-7a6dfd6bdcf0	N/A	/tmp/claude-4a49-cwd
+live:child	3937	3936	3791->3936->3937	sleep	/home/ccfv/work/R1	sleep 90	4199de4d-4241-4a60-a215-7a6dfd6bdcf0	N/A	CLAUDECODE=1
+memory:tool_use	N/A	3791	3791	Bash	/home/ccfv/work/R1	echo CCFV-R1-1c268558674faf92; sleep 90	4199de4d-4241-4a60-a215-7a6dfd6bdcf0	toolu_01QsPRqPhFbJaf16MY8xXnGg	2026-12-02T09:43:10.893Z

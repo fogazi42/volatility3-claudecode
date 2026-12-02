@@ -1,0 +1,64 @@
+Volatility 3 Framework 2.28.2
+
+Timestamp	Type	UUID	ParentUUID	Tools	Summary(redacted)	State	ParentMissing	Copies	FirstSource
+
+'),ye=Buffer.from('	last-prompt	'),ee=Buffer.from('	-		{"parentUuid":'),z=Buffer.from('"parentUuid":'),Z=Buffer.from('"uuid":"'),ee=Bu…	fragment	no	1	phys 0x26ff4ff8
+'),z=F.length,Z=h.length,ee=y.length,ye=[],de=[],we=new Map,Ae=0,He=e.length;while(Ae<He){let sn=e.indexOf(10,Ae),Tt=sn===-1?He:sn+1;if(Tt-Ae>Z&&e[Ae]===123&&e.compare(h,0,Z,Ae,Ae+Z)===0){let un=e[Ae+Z]===34?Ae+Z+1:-1,fn=-1,wn=-1,Rn,Vn=Ae;for(;;){let eo=e.indexOf(y,Vn);if(eo<0||eo>=Tt)break;if(fn<0)fn=eo;let Lo=eo+ee+36;if(Lo+z<=Tt&&e.compare(F,0,z,Lo,Lo+z)===0)if(wn<0)wn=eo;else(Rn??=[wn]).push(eo);Vn=eo+ee}let to=Rn?rhn(e,Ae,Rn):wn>=0?wn:fn;if(to>=0){let eo=to+ee,Lo=e.toString(	artifact-autoreact-ledger	${n}	-		{"type":"artifact-autoreact-ledger","v":1,"sessionId":"'),Dcn=36;function e4(e,…	fragment	no	3	phys 0x26fb1e30
+'),z=F.length,Z=h.length,ee=y.length,ye=[],de=[],we=new Map,Ae=0,He=e.length;while(Ae<He){let sn=e.indexOf(10,Ae),Tt=sn===-1?He:sn+1;if(Tt-Ae>Z&&e[Ae]===123&&e.compare(h,0,Z,Ae,Ae+Z)===0){let un=e[Ae+Z]===34?Ae+Z+1:-1,fn=-1,wn=-1,Rn,Vn=Ae;for(;;){let eo=e.indexOf(y,Vn);if(eo<0||eo>=Tt)break;if(fn<0)fn=eo;let Lo=eo+ee+36;if(Lo+z<=Tt&&e.compare(F,0,z,Lo,Lo+z)===0)if(wn<0)wn=eo;else(Rn??=[wn]).push(eo);Vn=eo+ee}let to=Rn?rhn(e,Ae,Rn):wn>=0?wn:fn;if(to>=0){let eo=to+ee,Lo=e.toString(	attribution-snapshot	'),E=Buffer.from('	-		{"parentUuid":'),y=Buffer.from('"uuid":"'),E=Buffer.from('"isSidechain":true'),…	fragment	no	1	phys 0x26ff3e6a
+2026-12-02T09:42:28.026Z	user	d8befa04-be93-479d-a79f-7f7c3b457c7f	-		Create a file notes.txt in this directory that contains the line CCFV-R1-1c2685…	complete	no	2	phys 0x3616e2c1
+* 2026-12-02T09:42:28.022Z	attachment	c0b10b9d-c138-4494-a245-1450fe7961a2	d8befa04-be93-479d-a79f-7f7c3b457c7f		{"parentUuid": "d8befa04-be93-479d-a79f-7f7c3b457c7f", "isSidechain": false, "a…	complete	no	2	phys 0x3616e5a2
+** 2026-12-02T09:42:28.022Z	attachment	8b31ed82-13e3-4035-8742-0ffbf17ba9ad	c0b10b9d-c138-4494-a245-1450fe7961a2		{"parentUuid": "c0b10b9d-c138-4494-a245-1450fe7961a2", "isSidechain": false, "a…	complete	no	1	pagecache /home/ccfv/.claude/projects/-home-ccfv-work-R1/4199de4d-4241-4a60-a215-7a6dfd6bdcf0.jsonl off 3814 page 0 pa 0x3616e000
+*** 2026-12-02T09:42:28.022Z	attachment	ba4e389e-857a-4d3a-ac55-b68421f3142a	8b31ed82-13e3-4035-8742-0ffbf17ba9ad		{"parentUuid": "8b31ed82-13e3-4035-8742-0ffbf17ba9ad", "isSidechain": false, "a…	complete	no	1	pagecache /home/ccfv/.claude/projects/-home-ccfv-work-R1/4199de4d-4241-4a60-a215-7a6dfd6bdcf0.jsonl off 4646 page 1 pa 0x396d7000
+**** 2026-12-02T09:42:28.022Z	attachment	1f563071-677e-42bb-85e1-96a0b5767782	ba4e389e-857a-4d3a-ac55-b68421f3142a		{"parentUuid": "ba4e389e-857a-4d3a-ac55-b68421f3142a", "isSidechain": false, "a…	complete	no	1	pagecache /home/ccfv/.claude/projects/-home-ccfv-work-R1/4199de4d-4241-4a60-a215-7a6dfd6bdcf0.jsonl off 30772 page 7 pa 0x3f69b000
+***** 2026-12-02T09:42:28.023Z	attachment	38ca7d42-e4e4-4289-ba7c-37f9b0f4da07	1f563071-677e-42bb-85e1-96a0b5767782		{"parentUuid": "1f563071-677e-42bb-85e1-96a0b5767782", "isSidechain": false, "a…	complete	no	2	phys 0x2bd58fe3
+****** 2026-12-02T09:42:28.023Z	attachment	ed6fe2af-6580-4f8f-a19e-0465d66c9f7a	38ca7d42-e4e4-4289-ba7c-37f9b0f4da07		{"parentUuid": "38ca7d42-e4e4-4289-ba7c-37f9b0f4da07", "isSidechain": false, "a…	complete	no	2	phys 0x2bd5bf5d
+******* 2026-12-02T09:42:28.023Z	attachment	97bb8488-6674-4605-b048-4ee890c8b9b4	ed6fe2af-6580-4f8f-a19e-0465d66c9f7a		{"parentUuid": "ed6fe2af-6580-4f8f-a19e-0465d66c9f7a", "isSidechain": false, "a…	complete	no	1	pagecache /home/ccfv/.claude/projects/-home-ccfv-work-R1/4199de4d-4241-4a60-a215-7a6dfd6bdcf0.jsonl off 65365 page 15 pa 0x2bd5f000
+******** 2026-12-02T09:42:28.074Z	attachment	e1dcf949-03ba-40f6-bf8d-8d0a2613106b	97bb8488-6674-4605-b048-4ee890c8b9b4		{"parentUuid": "97bb8488-6674-4605-b048-4ee890c8b9b4", "isSidechain": false, "a…	complete	no	2	phys 0x3f9cc398
+********* 2026-12-02T09:42:28.074Z	attachment	594e1a36-b053-4454-acc7-d7ef48ec2153	e1dcf949-03ba-40f6-bf8d-8d0a2613106b		{"parentUuid": "e1dcf949-03ba-40f6-bf8d-8d0a2613106b", "isSidechain": false, "a…	complete	no	2	phys 0x3f9cc999
+********** 2026-12-02T09:42:28.078Z	attachment	35b8a026-f14e-4c63-9225-d7cec12d1c59	594e1a36-b053-4454-acc7-d7ef48ec2153		{"parentUuid": "594e1a36-b053-4454-acc7-d7ef48ec2153", "isSidechain": false, "a…	complete	no	2	phys 0x3f9ccbd7
+*********** 2026-12-02T09:42:28.080Z	attachment	e61eb31d-4a48-4893-bb59-64775e6fa343	35b8a026-f14e-4c63-9225-d7cec12d1c59		{"parentUuid": "35b8a026-f14e-4c63-9225-d7cec12d1c59", "isSidechain": false, "a…	complete	no	2	phys 0x3f9ccdcf
+************ 2026-12-02T09:42:28.083Z	attachment	012fc2b5-f48d-4f88-ad3e-2785c571cc07	e61eb31d-4a48-4893-bb59-64775e6fa343		{"parentUuid": "e61eb31d-4a48-4893-bb59-64775e6fa343", "isSidechain": false, "a…	complete	no	1	pagecache /home/ccfv/.claude/projects/-home-ccfv-work-R1/4199de4d-4241-4a60-a215-7a6dfd6bdcf0.jsonl off 70410 page 17 pa 0x3f9cd000
+************* 2026-12-02T09:42:30.115Z	assistant/tool_use	d6dbfb07-0d5a-479f-82e8-1c913d1de05c	012fc2b5-f48d-4f88-ad3e-2785c571cc07	Write	Write(/home/ccfv/work/R1/notes.txt)	complete	no	1	pagecache /home/ccfv/.claude/projects/-home-ccfv-work-R1/4199de4d-4241-4a60-a215-7a6dfd6bdcf0.jsonl off 186525 page 45 pa 0x312f9000
+************** 2026-12-02T09:42:30.295Z	user/tool_result	79bb8cf2-4131-4482-bbb1-050a30993754	d6dbfb07-0d5a-479f-82e8-1c913d1de05c		result: File created successfully at: /home/ccfv/work/R1/notes.txt (file state …	complete	no	2	phys 0x3f20c301
+*************** 2026-12-02T09:42:30.304Z	attachment	2295ffcb-4183-493c-b3c6-ea92cb35473f	79bb8cf2-4131-4482-bbb1-050a30993754		{"parentUuid": "79bb8cf2-4131-4482-bbb1-050a30993754", "isSidechain": false, "a…	complete	no	4	pid 3791 va 0x276e5f17aa1
+**************** 2026-12-02T09:42:31.870Z	assistant	906c1e4d-d9d8-480b-8ac5-8f8921f00cd7	2295ffcb-4183-493c-b3c6-ea92cb35473f		I created `/home/ccfv/work/R1/notes.txt`. Its first line is `CCFV-R1-1c26855867…	complete	no	2	phys 0x35d5e153
+***************** 2026-12-02T09:42:31.891Z	system	a4f97386-a877-446a-83de-5a800dede3c9	906c1e4d-d9d8-480b-8ac5-8f8921f00cd7		subtype=turn_duration	complete	no	2	phys 0x35d5e8f9
+****************** 2026-12-02T09:43:08.273Z	user	d9eff05c-02f2-405e-a693-71421a1f9463	a4f97386-a877-446a-83de-5a800dede3c9		Use the Bash tool to run exactly this command: echo CCFV-R1-1c268558674faf92; s…	complete	no	5	pid 3791 va 0x276eb723f14
+******************* 2026-12-02T09:43:10.083Z	assistant	7c5caedb-7822-4795-b607-5b15058dbdfe	d9eff05c-02f2-405e-a693-71421a1f9463		[thinking]	complete	no	5	pid 3791 va 0x276e9290131
+******************** 2026-12-02T09:43:10.893Z	assistant/tool_use	db56d927-168c-46f1-a4ec-ed1654a7c92a	7c5caedb-7822-4795-b607-5b15058dbdfe	Bash	Bash(echo CCFV-R1-1c268558674faf92; sleep 90)	complete	no	5	pid 3791 va 0x276e9290bff
+-	tools-used	-	-		{"tools": ["Write", "Bash"]}	complete	yes	6	pid 3791 va 0x276e4f8f314
+-	data-flow-records	-	-		{"v": 1, "records": [{"response_id": "msg_011ChcgW4nWBkykYWTfNbokf", "listed": …	complete	yes	6	pid 3791 va 0x276e9290076
+-	file-history-snapshot	-	-		{"messageId": "d9eff05c-02f2-405e-a693-71421a1f9463", "snapshot": {"messageId":…	complete	yes	6	pid 3791 va 0x276ec602094
+-	mode	-	-		mode=normal	complete	yes	10	pid 3791 va 0x276efb995b4
+-	atis-latch	-	-		{"atis": ""}	complete	yes	10	pid 3791 va 0x276efb99624
+-	tools-used	-	-		{"tools": ["Write"]}	complete	yes	4	pid 3791 va 0x276efb9fba4
+-	last-prompt	-	-		lastPrompt=Create a file notes.txt in this directory that contains the line CCF…	complete	yes	2	phys 0x23fac65c
+-	ai-title	-	-		aiTitle=Notes.txt file creation	complete	yes	4	phys 0x23fac772
+-	permission-mode	-	-		permissionMode=auto	complete	yes	6	phys 0x23fac830
+-	session-owner	-	-		{"accountUuid": "[REDACTED:id-accountUuid:2885ca0dd469]", "organizationUuid": "…	complete	yes	6	phys 0x23fac896
+-	auto_mode	-	ed6fe2af-6580-4f8f-a19e-0465d66c9f7a		{"parentUuid":"ed6fe2af-6580-4f8f-a19e-0465d66c9f7a","isSidechain":false,"attac…	fragment	yes	1	phys 0x2bd5ff55
+-	last-prompt	-	-		lastPrompt=Create a file notes.txt in this directory that contains the line CCF…	complete	yes	2	phys 0x312f945b
+-	data-flow-records	-	-		{"v": 1, "records": [{"response_id": "msg_011ChcgT5pBu8fkMRCxWoVdG"}]}	complete	yes	2	phys 0x312f980c
+-	message	-	012fc2b5-f48d-4f88-ad3e-2785c571cc07	Write	{"parentUuid":"012fc2b5-f48d-4f88-ad3e-2785c571cc07","isSidechain":false,"messa…	fragment	yes	1	phys 0x312f989d
+-	data-flow-records	-	-		{"v": 1, "records": [{"response_id": "msg_011ChcgTFKvqJ6Q5MXnWj6Do", "listed": …	complete	yes	2	phys 0x35d5e098
+-	file-history-snapshot	-	-		{"messageId": "d8befa04-be93-479d-a79f-7f7c3b457c7f", "snapshot": {"messageId":…	complete	yes	2	phys 0x3616e1d5
+-	model	-	c0b10b9d-c138-4494-a245-1450fe7961a2		{"parentUuid":"c0b10b9d-c138-4494-a245-1450fe7961a2","isSidechain":false,"attac…	fragment	yes	1	phys 0x3616eee6
+-	message	-	d9eff05c-02f2-405e-a693-71421a1f9463		{"parentUuid":"d9eff05c-02f2-405e-a693-71421a1f9463","isSidechain":false,"messa…	fragment	yes	1	phys 0x365a86f0
+-	user	-	a4f97386-a877-446a-83de-5a800dede3c9		{"parentUuid":"a4f97386-a877-446a-83de-5a800dede3c9","isSidechain":false,"promp…	fragment	yes	1	phys 0x38c7cf14
+-	data-flow-records	-	-		{"v": 1, "records": []}	complete	yes	2	phys 0x396c9920
+-	deferred_tools_delta	-	8b31ed82-13e3-4035-8742-0ffbf17ba9ad		{"parentUuid":"8b31ed82-13e3-4035-8742-0ffbf17ba9ad","isSidechain":false,"attac…	fragment	yes	1	phys 0x396d7226
+-	api-request-blob	-	-		<system-reminder> As you answer the user's questions, you can use the following…	complete	yes	2	phys 0x3e4b575e
+-	api-request-blob	-	-	Agent	{"type":"api-request-blob","sessionId":"4199de4d-4241-4a60-a215-7a6dfd6bdcf0","…	fragment	yes	1	phys 0x3e4b5dd4
+-	prompt_snapshot	-	79bb8cf2-4131-4482-bbb1-050a30993754		{"parentUuid":"79bb8cf2-4131-4482-bbb1-050a30993754","isSidechain":false,"attac…	fragment	yes	1	phys 0x3f20c7c1
+-	agent_listing_delta	-	ba4e389e-857a-4d3a-ac55-b68421f3142a	mcp__claude-artifacts__edit_version	{"parentUuid":"ba4e389e-857a-4d3a-ac55-b68421f3142a","isSidechain":false,"attac…	fragment	yes	1	phys 0x3f69b834
+-	prompt_snapshot	-	e61eb31d-4a48-4893-bb59-64775e6fa343		{"parentUuid":"e61eb31d-4a48-4893-bb59-64775e6fa343","isSidechain":false,"attac…	fragment	yes	1	phys 0x3f9cd30a
+-	message	-	7c5caedb-7822-4795-b607-5b15058dbdfe	Bash	{"parentUuid":"7c5caedb-7822-4795-b607-5b15058dbdfe","isSidechain":false,"messa…	fragment	yes	1	phys 0x3fb11bff
+-	api-request-blob	-	-		# Environment You have been invoked in the following environment: - Primary wor…	complete	yes	1	pagecache /home/ccfv/.claude/projects/-home-ccfv-work-R1/4199de4d-4241-4a60-a215-7a6dfd6bdcf0.jsonl off 155092 page 37 pa 0x3e4b5000
+2026-12-02T09:42:28.145Z	api-request	-	-		querySource=repl_main_thread	complete	yes	2	phys 0x312f8dda
+2026-12-02T09:42:28.145Z	api-request-shape	-	-		{"type":"api-request-shape","sessionId":"4199de4d-4241-4a60-a215-7a6dfd6bdcf0",…	fragment	yes	1	phys 0x396c9983
+2026-12-02T09:42:28.145Z	api-request-shape	-	-		{"shapeHash": "13d7ce83f0bc061e4cd4304aadc0037fa39d1b6004f60be811c222a72ef3be6d…	complete	yes	1	pagecache /home/ccfv/.claude/projects/-home-ccfv-work-R1/4199de4d-4241-4a60-a215-7a6dfd6bdcf0.jsonl off 80259 page 19 pa 0x396c9000
+2026-12-02T09:42:30.214Z	file-history-delta	-	-		{"messageId": "d6dbfb07-0d5a-479f-82e8-1c913d1de05c", "snapshotMessageId": "d8b…	complete	yes	2	phys 0x3f20c1b9
+2026-12-02T09:42:30.383Z	api-request	-	-		{"type":"api-request","sessionId":"4199de4d-4241-4a60-a215-7a6dfd6bdcf0","id":"…	fragment	yes	1	phys 0x23fac9b2
+2026-12-02T09:42:30.383Z	api-request	-	-		querySource=repl_main_thread	complete	yes	1	pagecache /home/ccfv/.claude/projects/-home-ccfv-work-R1/4199de4d-4241-4a60-a215-7a6dfd6bdcf0.jsonl off 301490 page 73 pa 0x23fac000
+2026-12-02T09:43:08.351Z	api-request	-	-		querySource=repl_main_thread	complete	yes	5	pid 3791 va 0x276ef0be014
+2026-12-02T09:43:08.351Z	api-request	-	-		{"type":"api-request","sessionId":"4199de4d-4241-4a60-a215-7a6dfd6bdcf0","id":"…	fragment	yes	1	phys 0x35d5ed74
