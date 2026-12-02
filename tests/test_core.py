@@ -1,3 +1,7 @@
+# This file is Copyright 2026 Bassel Abdelkader, Mahmoud Ikhlaf and Kaloyan Andreev (University of Amsterdam)
+# and licensed under the Volatility Software License 1.0,
+# which is available at https://www.volatilityfoundation.org/license/vsl-v1.0
+#
 """Unit tests for claudecode_core on synthetic blobs (no memory images needed)."""
 
 import json

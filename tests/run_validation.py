@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# This file is Copyright 2026 Bassel Abdelkader, Mahmoud Ikhlaf and Kaloyan Andreev (University of Amsterdam)
+# and licensed under the Volatility Software License 1.0,
+# which is available at https://www.volatilityfoundation.org/license/vsl-v1.0
+#
 """Run every linux.claudecode plugin on every dump listed in a validation config and compare
 the results with the expected values.
 
