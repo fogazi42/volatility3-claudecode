@@ -1,0 +1,37 @@
+
+=== WHO   - linux.claudecode.Sessions ===
+PID	PPID	COMM	Start	Binary	Version	CWD	SessionIDs	RecordsInMem	Account(sha256[:12])
+
+3854	3839	claude	2026-12-02T15:23:48+00:00	/home/ccfv/.local/share/claude/versions/2.1.334	2.1.334	/home/ccfv/work/demo	2a7c6e51-b1cf-4ca4-beb9-5ad0e939e5e6	0	yes 2885ca0dd469
+
+=== ASKED - linux.claudecode.Prompts --physical ===
+Order	When	Role	Kind	Copies	Sources	Text(redacted)
+
+-	2026-12-02T15:24:27.684Z	user	history	2	phys	Create a file notes.txt in this directory that contains the line CCFV-DEMO-535c4b2e959d8f2a followed by one sentence about memory forensics.
+-	2026-12-02T15:25:02.460Z	user	history	3	phys	Use the Bash tool to run exactly this command: echo CCFV-DEMO-535c4b2e959d8f2a; sleep 90
+-	-	user	last-prompt	1	phys	Create a file notes.txt in this directory that contains the line CCFV-DEMO-535c4b2e959d8f2a followed by one sentence about memory forensics.
+-	-	assistant	tool_use	1	phys	[Write] /home/ccfv/work/demo/notes.txt
+-	-	user	text	1	phys	Create a file notes.txt in this directory that contains the line CCFV-DEMO-535c4b2e959d8f2a followed by one sentence about memory forensics.
+-	-	user	text	2	phys,pid 3854	Use the Bash tool to run exactly this command: echo CCFV-DEMO-535c4b2e959d8f2a; sleep 90
+
+=== RAN   - linux.claudecode.Commands --physical ===
+Source	PID	PPID	Chain	COMM	CWD	Command(redacted)	SessionID	ToolUseID	Extra
+
+memory:spawn-argv	N/A	3854	3854	bash	-	echo CCFV-DEMO-535c4b2e959d8f2a; sleep 90	-	N/A	/tmp/claude-126a-cwd @va 0x3e595d24966
+
+=== DID   - linux.claudecode.Transcript (tool results) ===
+Timestamp	Type	UUID	ParentUUID	Tools	Summary(redacted)	State	ParentMissing	Copies	FirstSource
+2026-12-02T15:24:31.189Z	user/tool_result	52022299-b326-4cee-9e9c-7e4baeea2480	81a1c0a0-4841-4379-ba61-746205d4ff59		result: File created successfully at: /home/ccfv/work/demo/notes.txt (file stat…	complete	yes	1	phys 0x164cbc403
+
+=== WHEN  - linux.bash (purge and start commands) ===
+PID	Process	CommandTime	Command
+3839	bash	2026-12-02 15:23:41.000000 UTC	echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc && clear && claude --version && cd /tmp && claude
+3839	bash	2026-12-02 15:23:41.000000 UTC	clear; curl -fsSL https://claude.ai/install.sh | bash; echo CCFV-STEP-DONE
+3839	bash	2026-12-02 15:23:41.000000 UTC	clear; ls -la ~/.claude ~/.claude.json; claude --version; echo CCFV-STEP-DONE
+3839	bash	2026-12-02 15:23:41.000000 UTC	cd /tmp && claude
+3839	bash	2026-12-02 15:23:48.000000 UTC	mkdir -p ~/work/demo && cd ~/work/demo && claude
+4040	bash	2026-12-02 15:26:52.000000 UTC	echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc && clear && claude --version && cd /tmp && claude
+4040	bash	2026-12-02 15:26:52.000000 UTC	clear; curl -fsSL https://claude.ai/install.sh | bash; echo CCFV-STEP-DONE
+4040	bash	2026-12-02 15:26:52.000000 UTC	clear; ls -la ~/.claude ~/.claude.json; claude --version; echo CCFV-STEP-DONE
+4040	bash	2026-12-02 15:26:52.000000 UTC	cd /tmp && claude
+4040	bash	2026-12-02 15:27:01.000000 UTC	claude purge ~/work/demo
