@@ -1,0 +1,108 @@
+# volatility3-claudecode
+
+Volatility 3 plugins that recover **Claude Code** sessions from Linux memory: which process ran the
+agent, which shell commands its Bash tool spawned, and the session transcript records - including
+after `claude purge` has deleted the transcript files from disk.
+
+> Status: contest submission draft. Tested on Ubuntu 26.04.1 (kernel 7.0.0-44-generic),
+> Claude Code 2.1.334, Volatility 3 2.28.2. Validation numbers below come from a controlled lab
+> (see "Validation"); every number traces to a receipt in the study repository.
+
+## The problem
+
+Claude Code is an agentic coding CLI. It runs shell commands and edits files on the user's behalf and
+logs every turn to `~/.claude/projects/<project>/<session>.jsonl`. `claude purge` deletes those
+transcripts, the per-session file history and the project's prompt history. An investigator who
+images the disk afterwards may find nothing; memory is often the only place left where the session
+can be reconstructed. Stock Volatility can list the process and its environment, but it does not
+know what a Claude Code transcript record is, how the Bash tool hands commands to the shell, or how
+to tie spawned shells back to a session.
+
+## Plugins
+
+| Plugin | What it reports |
+|---|---|
+| `linux.claudecode.Sessions` | One row per Claude Code process: PID, PPID, start time, binary and version, cwd, session IDs (from open files and from transcript records in its memory), number of records in memory, whether an account is present (`yes` + sha256[:12] of the accountUuid) and an inventory of secrets as counts and sha256[:12] prefixes |
+| `linux.claudecode.Commands` | Every shell the agent spawned, with its process chain back to Claude, the decoded command (`eval '<cmd>'` of the Bash-tool wrapper), the session ID from the child's environment, and the `/tmp/claude-*-cwd` file. With `--history` (default) also commands recovered from Claude's own memory: Bash `tool_use` records and spawn strings of shells that already exited |
+| `linux.claudecode.Transcript` | Transcript records ordered by the `parentUuid` chain, with timestamp, type, uuid, parent, tools, an 80-character redacted summary, complete/fragment and where each copy was found. Scope: Claude's process memory (default), `--physical` (all of RAM, including freed pages) and `--pagecache` (cached pages of `~/.claude` files). `--dump-dir DIR` writes `transcript.redacted.jsonl` and `manifest.json` (offsets, encodings, SHA-256 of every recovered record) |
+
+All output is **redacted by default and there is no option to print secrets**: OAuth access and
+refresh tokens, API keys, bearer headers, cookies, JWTs and e-mail addresses are replaced by
+`[REDACTED:<kind>:<sha256[:12]>]`.
+
+## Install
+
+```bash
+python3 -m venv venv && . venv/bin/activate
+pip install volatility3==2.28.2
+git clone <this repository> volatility3-claudecode
+```
+
+You need an ISF symbol file for the exact kernel of the memory image (see the Volatility 3 docs:
+`dwarf2json linux --elf vmlinux --system-map System.map | xz > <symbols>/linux/<kernel>.json.xz`).
+
+## Usage
+
+```bash
+vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecode.Sessions
+vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecode.Commands
+vol -s <symbols> -p volatility3-claudecode/plugins -f memory.elf linux.claudecode.Transcript \
+    --physical --pagecache --dump-dir out/
+```
+
+The same scanner is available without Volatility for swap files and raw images:
+
+```bash
+python3 volatility3-claudecode/scripts/ccf_carve.py swap.img --dump-dir out-swap/
+```
+
+## How it works
+
+* **Process identification.** `mm->exe_file` under `~/.local/share/claude/versions/<version>`,
+  `comm == "claude"` or argv[0]. Start time comes from `task->start_boottime` plus the kernel's boot
+  time (with a fallback for kernel 7.0, where `tk_core` became `timekeeper_data[]`).
+* **Commands.** On Linux the Bash tool runs
+  `/bin/bash -c "source <shell-snapshot> ... && eval '<cmd>' < /dev/null && pwd -P >| /tmp/claude-XXXX-cwd"`;
+  the child environment carries `CLAUDECODE=1`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID` and
+  `CLAUDE_CODE_EXECPATH`. The plugin walks Claude's descendants, decodes the wrapper and, for exited
+  shells, finds the same wrapper strings in Claude's heap.
+* **Transcript.** A `MultiStringScanner` searches for anchors (`{"parentUuid":`, `"sessionId":"`,
+  `"type":"tool_use"`, `"tool_use_id":"`, `"messageId":"`) in UTF-8 and UTF-16LE. Around each hit a
+  string-aware brace matcher extracts the balanced JSON object; objects that parse and look like a
+  JSONL line (uuid+sessionId, or type+sessionId/messageId) are *complete* records, otherwise a
+  *fragment* with the fields that could be recovered. Records are de-duplicated by uuid and ordered by
+  the `parentUuid` chain.
+* **Page cache on kernel 7.0.** ext4 caches files in large folios; Volatility 3 2.28.2's page-cache
+  walker stops at the first sibling entry. The plugin has its own folio-aware XArray walk and
+  rebuilds each cached `~/.claude` file so that records spanning page boundaries are recovered whole.
+* The scanner, extractor, redactor and timeline builder live in `plugins/claudecode_core.py`, which
+  has no Volatility import and is shared with `ccf_carve.py` and the unit tests.
+
+## Validation
+
+_To be filled from VALIDATION.md (development run R1, held-out run R2, AVML/LiME run R4)._
+
+## Tested versions
+
+Volatility 3 2.28.2; Claude Code 2.1.334 (native installer); Ubuntu 26.04.1 LTS, kernel
+7.0.0-44-generic, x86-64; QEMU 8.2.2 `dump-guest-memory` ELF images and AVML/LiME images.
+
+## Limitations
+
+* Claude Code's record format and Bash-tool wrapper change between versions; anchors and the wrapper
+  regex may need updating.
+* Memory paged out to swap or zram is not visible to the process/physical scans (use `ccf_carve.py`
+  on the swap file).
+* An ISF for the exact kernel is required.
+* Linux only; no macOS or Windows support yet.
+* Transcript JSON in Claude's heap is short-lived; after a purge most of the evidence lives in freed
+  physical pages, which the kernel zeroes when it reuses them (`init_on_alloc`).
+
+## Privacy
+
+Memory images of a logged-in Claude Code session contain OAuth tokens. The plugins never print them,
+but the images themselves must be handled as credential-bearing evidence.
+
+## Licence
+
+Volatility Software License 1.0 (see LICENSE).
