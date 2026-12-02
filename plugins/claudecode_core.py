@@ -25,7 +25,8 @@ import hashlib
 import json
 import re
 from array import array
-from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from collections.abc import Iterable, Iterator, Sequence
+from typing import Callable, Dict, List, Optional, Tuple
 
 Reader = Callable[[int, int], bytes]
 """``read(offset, length) -> bytes``; may return fewer bytes (or zero-filled) at the edges."""
@@ -59,7 +60,7 @@ def anchor_patterns(anchors: Sequence[str] = ANCHORS) -> List[Tuple[bytes, str, 
 # Redaction
 # --------------------------------------------------------------------------------------------
 
-_SECRET_PATTERNS: List[Tuple[str, "re.Pattern[str]", int]] = [
+_SECRET_PATTERNS: List[Tuple[str, re.Pattern[str], int]] = [
     # (kind, pattern, group holding the secret)
     ("anthropic-key", re.compile(r"sk-ant-[A-Za-z0-9]{2,10}-[A-Za-z0-9_\-]{16,}"), 0),
     ("jwt", re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"), 0),
@@ -105,7 +106,7 @@ class Redactor:
         """Return ``text`` with every secret replaced."""
         for kind, pat, grp in _SECRET_PATTERNS:
 
-            def _sub(m: "re.Match[str]", kind: str = kind, grp: int = grp) -> str:
+            def _sub(m: re.Match[str], kind: str = kind, grp: int = grp) -> str:
                 if grp == 0:
                     return self._note(kind, m.group(0))
                 s, e = m.span(grp)

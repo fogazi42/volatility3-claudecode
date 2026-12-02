@@ -1,0 +1,20 @@
+[project]
+name = "volatility3-claudecode"
+version = "0.1.0"
+description = "Volatility 3 plugins that recover Claude Code sessions, commands and transcripts from Linux memory"
+requires-python = ">=3.9"
+dependencies = ["volatility3>=2.28.2"]
+
+[tool.black]
+line-length = 110
+
+[tool.ruff]
+line-length = 110
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "I"]
+ignore = ["E501", "UP006", "UP035", "UP007", "UP045"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
