@@ -32,7 +32,7 @@ from volatility3.framework.objects import utility
 from volatility3.framework.renderers import format_hints
 from volatility3.framework.symbols import linux
 from volatility3.plugins import claudecode_core as core
-from volatility3.plugins.linux import envars, pagecache, pslist
+from volatility3.plugins.linux import envars, pagecache, pslist, psscan
 
 vollog = logging.getLogger(__name__)
 
@@ -209,7 +209,7 @@ def claude_session_registry(context, kernel_name: str) -> Dict[int, dict]:
     page cache. Only non-secret fields are kept."""
     keep = ("pid", "sessionId", "cwd", "startedAt", "version", "kind", "entrypoint", "status", "name")
     out: Dict[int, dict] = {}
-    for ino in pagecache.Files.get_inodes(context, kernel_name):
+    for ino in safe_inodes(context, kernel_name):
         path = ino.path or ""
         m = re.search(r"/\.claude/sessions/(\d+)\.json$", path)
         if not m:
@@ -223,6 +223,29 @@ def claude_session_registry(context, kernel_name: str) -> Dict[int, dict]:
             continue
         if isinstance(obj, dict):
             out[int(m.group(1))] = {k: obj.get(k) for k in keep if k in obj}
+    return out
+
+
+def safe_inodes(context, kernel_name: str):
+    """pagecache.Files.get_inodes, but stop cleanly (keeping what was found) when a smeared or
+    incomplete image makes the dentry walk hit an invalid address."""
+    try:
+        yield from pagecache.Files.get_inodes(context, kernel_name)
+    except exceptions.InvalidAddressException as e:
+        vollog.warning(f"page-cache inode walk stopped early (smeared/incomplete image?): {e}")
+
+
+def safe_sections(task) -> List[Tuple[int, int]]:
+    """task.get_process_memory_sections(), keeping the sections read before an invalid address
+    (smeared mm/VMA tree in a slow live acquisition)."""
+    out: List[Tuple[int, int]] = []
+    try:
+        for sec in task.get_process_memory_sections():
+            out.append(sec)
+    except (exceptions.InvalidAddressException, AttributeError) as e:
+        # AttributeError: volatility3's vma.is_valid() dereferences vm_file->f_inode, which is None
+        # in smeared VMAs (seen in an in-guest LiME image)
+        vollog.warning(f"VMA walk of pid {int(task.pid)} stopped early after {len(out)} sections: {e!r}")
     return out
 
 
@@ -288,17 +311,62 @@ def claude_version(exe: Optional[str]) -> Optional[str]:
     return m.group(1) if m else None
 
 
-def iter_claude_tasks(context, kernel_name: str, pids: Optional[List[int]] = None):
-    """Yield (task, comm, exe, argv) for every Claude Code process (thread-group leaders)."""
-    filt = pslist.PsList.create_pid_filter(pids)
-    for task in pslist.PsList.list_tasks(context, kernel_name, filter_func=filt):
-        if not task.mm:
+def scanned_tasks_virtual(context, kernel_name: str):
+    """Tasks found by linux.psscan, re-instantiated in the kernel's virtual layer.
+
+    psscan yields task_structs in the physical layer; process layers need the kernel layer, so the
+    physical address is mapped through the direct map (page_offset_base) on x86-64."""
+    vmlinux = context.modules[kernel_name]
+    try:
+        pob = int(vmlinux.object_from_symbol("page_offset_base"))
+    except (exceptions.SymbolError, exceptions.InvalidAddressException, AttributeError):
+        vollog.info("page_offset_base not available; psscan fallback disabled")
+        return
+    for ptask in psscan.PsScan.scan_tasks(context, kernel_name, vmlinux.layer_name):
+        try:
+            vtask = vmlinux.object("task_struct", offset=pob + int(ptask.vol.offset), absolute=True)
+            if int(vtask.pid) == int(ptask.pid):
+                yield vtask
+        except exceptions.InvalidAddressException:
             continue
-        comm = utility.array_to_string(task.comm)
-        exe = task_exe(context, task)
-        argv = task_cmdline(context, task)
+
+
+def iter_claude_tasks(context, kernel_name: str, pids: Optional[List[int]] = None, scan: bool = False):
+    """Yield (task, comm, exe, argv) for every Claude Code process (thread-group leaders).
+
+    Uses the task list (linux.pslist). If that finds no Claude process, or ``scan`` is set, tasks
+    found by pool scanning (linux.psscan) are added - this recovers processes from images whose task
+    list is smeared (e.g. a slow in-guest LiME acquisition)."""
+    filt = pslist.PsList.create_pid_filter(pids)
+    seen = set()
+
+    def consider(task):
+        try:
+            if not task.mm or int(task.pid) != int(task.tgid) or int(task.pid) in seen:
+                return None
+            if filt(task):
+                return None
+            comm = utility.array_to_string(task.comm)
+            exe = task_exe(context, task)
+            argv = task_cmdline(context, task)
+        except exceptions.InvalidAddressException:
+            return None
         if is_claude(comm, exe, argv):
-            yield task, comm, exe, argv
+            seen.add(int(task.pid))
+            return task, comm, exe, argv
+        return None
+
+    for task in pslist.PsList.list_tasks(context, kernel_name, filter_func=filt):
+        r = consider(task)
+        if r:
+            yield r
+    if seen and not scan:
+        return
+    vollog.info("scanning for task_structs (psscan fallback)")
+    for task in scanned_tasks_virtual(context, kernel_name):
+        r = consider(task)
+        if r:
+            yield r
 
 
 def descendants(context, kernel_name: str, root_pids: Iterable[int]):
@@ -383,8 +451,15 @@ def _common_requirements() -> List[interfaces.configuration.RequirementInterface
         requirements.VersionRequirement(
             name="multistring", component=scanners.MultiStringScanner, version=(1, 0, 0)
         ),
+        requirements.VersionRequirement(name="psscan", component=psscan.PsScan, version=(2, 0, 0)),
         requirements.ListRequirement(
             name="pid", description="Only these Claude Code PIDs", element_type=int, optional=True
+        ),
+        requirements.BooleanRequirement(
+            name="scan-tasks",
+            description="Also find Claude processes by scanning for task_structs (smeared task lists)",
+            default=False,
+            optional=True,
         ),
     ]
 
@@ -407,7 +482,9 @@ class Sessions(interfaces.plugins.PluginInterface):
     def _generator(self):
         kernel = self.config["kernel"]
         registry = claude_session_registry(self.context, kernel)
-        for task, comm, exe, argv in iter_claude_tasks(self.context, kernel, self.config.get("pid")):
+        for task, comm, exe, argv in iter_claude_tasks(
+            self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
+        ):
             red = core.Redactor()
             env = task_env(self.context, task)
             cwd = task_cwd(task)
@@ -428,7 +505,7 @@ class Sessions(interfaces.plugins.PluginInterface):
             layer_name = task.add_process_layer()
             n_rec = 0
             if layer_name:
-                sections = list(task.get_process_memory_sections())
+                sections = safe_sections(task)
                 for h in extract_from_layer(self.context, layer_name, sections):
                     r = core.record_from_hit(h, "", red)
                     if r and r.session:
@@ -510,7 +587,9 @@ class Commands(interfaces.plugins.PluginInterface):
         kernel = self.config["kernel"]
         claude = {
             int(t.pid): (t, exe)
-            for t, _c, exe, _a in iter_claude_tasks(self.context, kernel, self.config.get("pid"))
+            for t, _c, exe, _a in iter_claude_tasks(
+                self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
+            )
         }
         red = core.Redactor()
         seen_cmds = set()
@@ -543,7 +622,7 @@ class Commands(interfaces.plugins.PluginInterface):
             layer_name = task.add_process_layer()
             if not layer_name:
                 continue
-            sections = list(task.get_process_memory_sections())
+            sections = safe_sections(task)
             for h in extract_from_layer(self.context, layer_name, sections):
                 if not h.complete or not h.obj:
                     continue
@@ -646,12 +725,14 @@ class Transcript(interfaces.plugins.PluginInterface):
     # -- sources -------------------------------------------------------------------------------
 
     def _process_hits(self, kernel) -> Iterator[Tuple[core.Hit, str]]:
-        for task, _comm, _exe, _argv in iter_claude_tasks(self.context, kernel, self.config.get("pid")):
+        for task, _comm, _exe, _argv in iter_claude_tasks(
+            self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
+        ):
             layer_name = task.add_process_layer()
             if not layer_name:
                 continue
             for h in extract_from_layer(
-                self.context, layer_name, list(task.get_process_memory_sections()), self._progress_callback
+                self.context, layer_name, safe_sections(task), self._progress_callback
             ):
                 yield h, f"pid {int(task.pid)} va {h.offset:#x}"
 
@@ -665,7 +746,7 @@ class Transcript(interfaces.plugins.PluginInterface):
 
     def _pagecache_hits(self, kernel) -> Iterator[Tuple[core.Hit, str]]:
         psz = self.context.layers[self.context.modules[kernel].layer_name].page_size
-        for ino in pagecache.Files.get_inodes(self.context, kernel):
+        for ino in safe_inodes(self.context, kernel):
             path = ino.path or ""
             if "/.claude" not in path:
                 continue
