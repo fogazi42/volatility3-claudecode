@@ -176,3 +176,13 @@ def test_find_bash_wrappers_in_blob():
     blob = b"\x00" * 100 + WRAP.encode() + b"\x00" * 50
     hits = list(cc.find_bash_wrappers(blob))
     assert len(hits) == 1 and hits[0][1]["command"] == "echo it's; sleep 1"
+
+
+def test_metadata_lines_are_records_and_not_collapsed():
+    a = {"type": "mode", "mode": "normal", "sessionId": SID}
+    b = {"type": "ai-title", "aiTitle": "x", "sessionId": SID}
+    blob = line(a).encode() + b"\n" + line(b).encode() + b"\x00"
+    red = cc.Redactor()
+    recs = [cc.record_from_hit(h, "x", red) for h in cc.scan_buffer(blob) if h.complete]
+    assert len(recs) == 2
+    assert len(cc.merge(recs)) == 2

@@ -36,7 +36,7 @@ ENCODINGS: Tuple[str, ...] = ("utf-8", "utf-16-le")
 # Anchors. The first one starts a transcript line exactly (Claude Code writes ``parentUuid``
 # first); the others are found inside records and need a backward search for the outer object.
 PRIMARY_ANCHOR = '{"parentUuid":'
-SECONDARY_ANCHORS: Tuple[str, ...] = ('"sessionId":"', '"type":"tool_use"', '"tool_use_id":"')
+SECONDARY_ANCHORS: Tuple[str, ...] = ('"sessionId":"', '"type":"tool_use"', '"tool_use_id":"', '"messageId":"')
 ANCHORS: Tuple[str, ...] = (PRIMARY_ANCHOR,) + SECONDARY_ANCHORS
 
 #: Fields that make a JSON object a transcript record.
@@ -225,7 +225,14 @@ def _decode(u: Sequence[int], s: int, e: int, enc: str) -> Optional[str]:
 
 
 def _is_record(obj) -> bool:
-    return isinstance(obj, dict) and all(k in obj for k in RECORD_KEYS)
+    """A transcript JSONL line: conversation records carry uuid+sessionId; metadata lines
+    (mode, session-owner, api-request, last-prompt, file-history-*, ...) carry a top-level "type"
+    plus sessionId or messageId."""
+    if not isinstance(obj, dict):
+        return False
+    if all(k in obj for k in RECORD_KEYS):
+        return True
+    return isinstance(obj.get("type"), str) and ("sessionId" in obj or "messageId" in obj)
 
 
 _FIELD_RE = re.compile(
@@ -389,7 +396,11 @@ class Record:
     text: Optional[str] = None  # redacted text when fragment
 
     def key(self) -> str:
-        return self.uuid or f"frag:{hash12(self.text or '')}"
+        if self.uuid:
+            return self.uuid
+        if self.raw is not None:
+            return "obj:" + hash12(json.dumps(self.raw, sort_keys=True))
+        return f"frag:{hash12(self.text or '')}"
 
 
 def _content_text(content) -> Tuple[str, List[str]]:
