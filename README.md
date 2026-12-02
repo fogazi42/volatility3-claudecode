@@ -84,7 +84,25 @@ python3 volatility3-claudecode/scripts/ccf_carve.py swap.img --dump-dir out-swap
 
 ## Validation
 
-_To be filled from VALIDATION.md (development run R1, held-out run R2, AVML/LiME run R4)._
+Controlled lab: Ubuntu 26.04.1 guest (4 GiB), Claude Code 2.1.334, three prompts (create a file, run
+`echo <marker>; sleep 90`, read the file), then `claude purge` from a second terminal while the session is
+open. Memory dumps: D1 during the Bash command, D2 after the purge, D3 60 s after `/exit`, D4 30 min later.
+Ground truth: the transcript copied from a disk snapshot taken before the purge. Byte-exact scoring
+(sha256 of each JSONL line), denominator = lines that existed at dump time.
+
+| Run | D1 (live) | D2 (purged, open) | D3 (exited) | D4 (+30 min) |
+|---|---|---|---|---|
+| R1 (development) | 52/56 | 7/68 | 17/68 | 17/68 |
+| **R2b (held-out, plugin frozen)** | **52/57** | **28/68** | **26/68** | **22/68** |
+
+- Held-out plugin checks (process count, session id, records, recovered Bash command, no secret in output):
+  12/12 pass. Control string never planted: 0 hits in every dump. Clean baseline image: 0 records.
+- After the purge, conversation records disappear quickly; what survives is metadata lines
+  (`api-request-blob`, `last-prompt`, `ai-title`, `session-owner`) and - while the process lives - the
+  rendered conversation (`Screen`).
+- In-guest acquisition (same run, R4): host dump 57/63, AVML 41/68, LiME after AVML 6/68. Writing the image
+  inside the guest changed 44% of RAM pages and destroyed most of the evidence.
+- Full tables, receipts and limits: `docs/writeup.md`.
 
 ## Tested versions
 
