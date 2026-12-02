@@ -538,6 +538,7 @@ class Transcript(interfaces.plugins.PluginInterface):
                     "length": h.length,
                     "encoding": h.encoding,
                     "complete": h.complete,
+                    "uuid": (h.obj or {}).get("uuid") if h.complete else core.fragment_fields(h.text).get("uuid"),
                     "raw_sha256": hashlib.sha256(h.text.encode("utf-8", "surrogatepass")).hexdigest(),
                 }
                 for h, where in hits
