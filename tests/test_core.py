@@ -1,0 +1,148 @@
+"""Unit tests for claudecode_core on synthetic blobs (no memory images needed)."""
+
+import json
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "plugins"))
+
+import claudecode_core as cc  # noqa: E402
+
+SID = "0b9f6a52-1111-4222-8333-944455556666"
+FAKE_OAT = "sk-ant-oat01-" + "A" * 40 + "_fakefakefake"
+FAKE_RT = "sk-ant-ort01-" + "B" * 40 + "-fakefakefake"
+
+
+def rec(uuid, parent, rtype="user", content="hello", ts="2026-12-02T10:00:00.000Z"):
+    """A record with Claude Code's key order (parentUuid first)."""
+    return {
+        "parentUuid": parent,
+        "isSidechain": False,
+        "userType": "external",
+        "cwd": "/home/ccfv/work/R1",
+        "sessionId": SID,
+        "version": "2.1.334",
+        "type": rtype,
+        "message": {"role": rtype, "content": content},
+        "uuid": uuid,
+        "timestamp": ts,
+    }
+
+
+def line(o):
+    return json.dumps(o, separators=(",", ":"))
+
+
+def noise(n, seed=1):
+    r = random.Random(seed)
+    return bytes(r.randrange(0, 256) for _ in range(n))
+
+
+def test_complete_utf8_record():
+    o = rec("u1", None)
+    buf = noise(1000) + line(o).encode() + b"\x00" + noise(500, 2)
+    hits = list(cc.scan_buffer(buf))
+    comp = [h for h in hits if h.complete]
+    assert len(comp) == 1
+    assert comp[0].obj == o
+    assert comp[0].offset == 1000
+    assert comp[0].encoding == "utf-8"
+
+
+def test_complete_utf16_record():
+    o = rec("u2", "u1", content="café ☃ snowman")
+    data = line(o).encode("utf-16-le")
+    buf = noise(1001) + data + noise(300, 3)  # odd prefix: UTF-16 at an odd offset
+    comp = [h for h in cc.scan_buffer(buf) if h.complete]
+    assert len(comp) == 1 and comp[0].obj == o
+    assert comp[0].encoding == "utf-16-le"
+    assert comp[0].offset == 1001 and comp[0].length == len(data)
+
+
+def test_fragment_truncated_record():
+    o = rec("u3", "u2", content="x" * 200)
+    t = line(o).encode()
+    cut = t[: t.index(b'"uuid"') + 20]  # uuid key present, value cut
+    buf = noise(64) + t[:150] + b"\x00\x00" + noise(64, 4)
+    hits = list(cc.scan_buffer(buf))
+    assert hits and not hits[0].complete
+    f = cc.fragment_fields(hits[0].text)
+    assert f["sessionId"] == SID and f["parentUuid"] == "u2"
+    assert cut  # silence linter
+
+
+def test_split_across_pages_is_fragment_on_each_side():
+    o = rec("u4", "u3", content="y" * 5000)
+    t = line(o).encode()
+    page = 4096
+    # first part ends at a page boundary followed by an unrelated (zero) page
+    buf = t[:page] + b"\x00" * page + t[page:]
+    hits = list(cc.scan_buffer(buf))
+    assert any(not h.complete and h.offset == 0 for h in hits)
+    assert not any(h.complete for h in hits)
+
+
+def test_secondary_anchor_finds_outer_record():
+    o = rec(
+        "u5",
+        "u4",
+        rtype="assistant",
+        content=[
+            {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "echo hi; sleep 90"}}
+        ],
+    )
+    t = line(o).encode()
+    # destroy the primary anchor so only secondary anchors remain
+    t2 = t.replace(b'{"parentUuid":', b'{"parentUUID":', 1)
+    hits = [h for h in cc.scan_buffer(noise(77) + t2 + b"\x00") if h.complete]
+    assert hits and hits[0].obj["uuid"] == "u5" and hits[0].offset == 77
+
+
+def test_redaction_and_inventory():
+    o = rec("u6", None, content=f"token {FAKE_OAT} and Authorization: Bearer {FAKE_RT} mail a.b@example.org")
+    o["oauth"] = {"accessToken": FAKE_OAT, "refreshToken": FAKE_RT}
+    red = cc.Redactor()
+    h = [h for h in cc.scan_buffer(line(o).encode()) if h.complete][0]
+    r = cc.record_from_hit(h, "test", red)
+    dumped = json.dumps(r.raw) + r.summary
+    assert FAKE_OAT not in dumped and FAKE_RT not in dumped
+    assert "a.b@example.org" not in dumped
+    assert "[REDACTED:" in dumped
+    counts = red.counts()
+    hashes = {h for _, hs in counts.values() for h in hs}
+    assert cc.hash12(FAKE_OAT) in hashes and cc.hash12(FAKE_RT) in hashes
+
+
+def test_redact_plain_text_formats():
+    red = cc.Redactor()
+    s = red.redact(f"x-api-key: {FAKE_OAT}\ncookie sessionKey={FAKE_RT};")
+    assert FAKE_OAT not in s and FAKE_RT not in s
+
+
+def test_timeline_order_and_dedupe():
+    a = rec("a", None, ts="2026-12-02T10:00:00Z")
+    b = rec("b", "a", rtype="assistant", ts="2026-12-02T10:00:05Z")
+    c = rec("c", "b", ts="2026-12-02T10:00:09Z")
+    blob = b"\x00".join(line(x).encode() for x in (c, a, b, a)) + b"\x00"
+    red = cc.Redactor()
+    recs = [cc.record_from_hit(h, f"off:{h.offset}", red) for h in cc.scan_buffer(blob)]
+    merged = cc.merge(r for r in recs if r)
+    tl = cc.build_timeline(merged)
+    assert [r.uuid for _, r, _ in tl] == ["a", "b", "c"]
+    assert len(merged["a"].sources) == 2
+    assert [d for d, _, _ in tl] == [0, 1, 2]
+
+
+def test_missing_parent_flagged():
+    b = rec("b", "a")
+    red = cc.Redactor()
+    recs = [cc.record_from_hit(h, "x", red) for h in cc.scan_buffer(line(b).encode())]
+    tl = cc.build_timeline(cc.merge(r for r in recs if r))
+    assert tl[0][2] is True
+
+
+def test_no_false_positive_on_noise():
+    buf = noise(200000, 9) + b'"sessionId":"' + noise(1000, 10)
+    recs = [h for h in cc.scan_buffer(buf) if h.complete]
+    assert recs == []
