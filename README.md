@@ -100,6 +100,8 @@ Ground truth: the transcript copied from a disk snapshot taken before the purge.
 - After the purge, conversation records disappear quickly; what survives is metadata lines
   (`api-request-blob`, `last-prompt`, `ai-title`, `session-owner`) and - while the process lives - the
   rendered conversation (`Screen`).
+- Decay: light activity after exit (apt update, browser) left 0/67 records after 30 min; pure idle kept 17-22.
+  Swap never held the evidence (Ubuntu's systemd-oomd intervenes before swapping).
 - In-guest acquisition (same run, R4): host dump 57/63, AVML 41/68, LiME after AVML 6/68. Writing the image
   inside the guest changed 44% of RAM pages and destroyed most of the evidence.
 - Full tables, receipts and limits: `docs/writeup.md`.
