@@ -90,6 +90,8 @@ _SECRET_PATTERNS: List[Tuple[str, re.Pattern[str], int]] = [
     ("cookie", re.compile(r"(?i)\b(?:sessionKey|__Secure-[A-Za-z0-9_\-]+)=([^\s;\"']{16,})"), 1),
 ]
 _ANT_KIND = re.compile(r"sk-ant-([A-Za-z0-9]{2,10})-([A-Za-z0-9_\-]+)")
+#: Account identifiers are reported as hashes only (like Sessions does).
+IDENTITY_KEYS = ("accountUuid", "organizationUuid", "emailAddress", "userId")
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}")
 
 
@@ -146,7 +148,9 @@ class Redactor:
         if isinstance(obj, dict):
             out = {}
             for k, v in obj.items():
-                if k in (
+                if k in IDENTITY_KEYS and isinstance(v, str):
+                    out[k] = self._note("id-" + k, v)
+                elif k in (
                     "accessToken",
                     "refreshToken",
                     "access_token",
@@ -463,8 +467,15 @@ def record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
         o = red.redact_obj(h.obj)
         msg = o.get("message") if isinstance(o.get("message"), dict) else {}
         text, tools = _content_text(msg.get("content", o.get("content", "")))
-        if not text and o.get("type") == "summary":
-            text = str(o.get("summary", ""))
+        if not text:
+            for k in ("summary", "lastPrompt", "aiTitle", "mode", "permissionMode", "querySource", "subtype"):
+                if isinstance(o.get(k), str):
+                    text = f"{k}={o[k]}"
+                    break
+            else:
+                text = json.dumps(
+                    {k: v for k, v in o.items() if k not in ("sessionId", "type")}, ensure_ascii=False
+                )
         rtype = o.get("type")
         if rtype == "user" and any(
             isinstance(i, dict) and i.get("type") == "tool_result"
