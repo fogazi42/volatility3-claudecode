@@ -75,6 +75,23 @@ def task_start_utc(context, kernel_name: str, task) -> Optional[str]:
     return t.replace(microsecond=0).isoformat()
 
 
+_ACCOUNT_RE = re.compile(r'accountUuid"?\s*[:=]\s*"(' + _UUID + r')"')
+
+
+def account_ids(context, layer_name: str, sections, read) -> set:
+    """sha256[:12] of every accountUuid value in a process (UTF-8 and UTF-16LE)."""
+    found = set()
+    pats = [b"accountUuid", "accountUuid".encode("utf-16-le")]
+    scanner = scanners.MultiStringScanner(pats)
+    for off, pat in context.layers[layer_name].scan(context=context, scanner=scanner, sections=sections):
+        raw = read(off, 160)
+        txt = raw.decode("utf-16-le", "ignore") if pat != pats[0] else raw.decode("latin-1")
+        m = _ACCOUNT_RE.match(txt)
+        if m:
+            found.add(core.hash12(m.group(1)))
+    return found
+
+
 def task_cmdline(context: interfaces.context.ContextInterface, task) -> Optional[List[str]]:
     """argv of a task, read from mm->arg_start..arg_end (larger limit than linux.psaux)."""
     try:
@@ -283,14 +300,7 @@ class Sessions(interfaces.plugins.PluginInterface):
                         sessions.add(r.session)
                         n_rec += 1
                 read = layer_reader(self.context, layer_name)
-                for off in self.context.layers[layer_name].scan(
-                    context=self.context,
-                    scanner=scanners.BytesScanner(b'"accountUuid":"'),
-                    sections=sections,
-                ):
-                    m = re.match(rb'"accountUuid":"(' + _UUID.encode() + rb')"', read(off, 64))
-                    if m:
-                        accounts.add(core.hash12(m.group(1).decode()))
+                accounts = account_ids(self.context, layer_name, sections, read)
                 for off in self.context.layers[layer_name].scan(
                     context=self.context, scanner=scanners.BytesScanner(b"sk-ant-"), sections=sections
                 ):
