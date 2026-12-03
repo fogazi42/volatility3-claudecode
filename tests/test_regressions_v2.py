@@ -254,3 +254,176 @@ def test_artifact_kinds_linux_and_windows():
     assert k(r"\Users\bob\.claude\.credentials.json") == "credentials"
     assert k("/etc/passwd") is None
     assert cc.session_from_path("/tmp/claude-1000/-x/%s/tasks/a.output" % SID) == SID
+
+
+# --- round 2 (red team FN): tails, mouse codes, UTF-16 surrogates, typed text that looks injected ----
+
+
+def test_record_tail_without_start_is_kept_as_tail_only():
+    r = rec(U2, U1, "the body {with braces} survives")
+    full = json.dumps(r, separators=(",", ":"))
+    tail = "\x00garbage from another page" + full[full.index('"sessionId"') - 1 :]
+    h = cc.Hit(0, len(tail), "utf-8", False, None, tail, '"sessionId":"')
+    got = cc.record_from_hit(h, "phys 0x1000", cc.Redactor())
+    assert got and (got.uuid, got.session, got.integrity) == (U2, SID, "tail-only")
+    assert got.timestamp == "2026-12-03T17:21:06.214Z" and got.parent is None
+
+
+def test_tail_does_not_borrow_session_from_previous_record():
+    a = json.dumps(rec(U1, None, "x"), separators=(",", ":"))
+    b = '{"parentUuid":"%s","isSidechain":false,"uuid":"%s","timestamp":"2026-12-03T17:21:06.214Z"}' % (U1, U2)
+    txt = "zz" + a[a.index('"sessionId"') - 1 : -60] + b
+    h = cc.Hit(0, len(txt), "utf-8", False, None, txt, '"sessionId":"')
+    got = cc.record_from_hit(h, "phys 0x1000", cc.Redactor())
+    assert got is None or got.uuid != U2
+
+
+def test_mouse_reports_are_stripped():
+    buf = b"\x00\x1b[<35;93;11Mhello there world\x1b[<0;1;1m\x00"
+    assert cc.screen_run(buf, 1)[1] == ["hello there world"]
+
+
+def test_utf16_record_with_lone_surrogate_is_kept():
+    txt = json.dumps(rec(U1, None, "emoji half \ud83d here"), separators=(",", ":"), ensure_ascii=False)
+    raw = b"\x00\x00" + txt.encode("utf-16-le", "surrogatepass") + b"\x00\x00"
+    hits = [h for h in cc.scan_buffer(raw) if h.complete]
+    assert hits and hits[0].obj["uuid"] == U1
+
+
+def test_history_entry_is_typed_even_if_it_looks_injected():
+    h = {"display": "Caveat: my own words", "timestamp": 1796318466214, "project": "/w", "sessionId": SID}
+    (m,) = list(cc.messages_from_obj(h))
+    assert (m.role, m.kind) == ("user", "history")
+
+
+def test_project_folder_found_from_encoded_name():
+    paths = [
+        "/home/ccfv/work/pall",
+        "/home/ccfv/work/pall/dossier.txt",
+        "/home/ccfv/work/pall/.git/HEAD",
+        "/home/ccfv/work/other/x.txt",
+        "/tmp/claude-1000/-home-ccfv-work-pall/%s/tasks/a.output" % SID,
+    ]
+    dirs = cc.project_dirs(paths)
+    assert dirs == {"/home/ccfv/work/pall"}
+    assert cc.in_project("/home/ccfv/work/pall/dossier.txt", dirs)
+    assert not cc.in_project("/home/ccfv/work/pall/.git/HEAD", dirs)
+    assert not cc.in_project("/home/ccfv/work/pallx/y", dirs)
+    w = cc.project_dirs([r"C:\Users\bob\work", r"C:\Users\bob\.claude\projects\C--Users-bob-work\%s.jsonl" % SID])
+    assert w == {r"C:\Users\bob\work"}
+
+
+def test_tail_with_session_after_timestamp():
+    tail = ('"usage":{"x":1}},"requestId":"req_1","type":"assistant","uuid":"%s","timestamp":"2026-12-03T17:22:00.000Z",'
+            '"userType":"external","cwd":"/w","sessionId":"%s","version":"2.1.335"}\n{"parentUuid":"%s","uuid":"%s"') % (U2, SID, U2, U1)
+    h = cc.Hit(0, len(tail), "utf-8", False, None, "garbage" + tail, '"sessionId":"')
+    got = cc.record_from_hit(h, "phys 0x1000", cc.Redactor())
+    assert got and (got.uuid, got.session, got.integrity) == (U2, SID, "tail-only")
+
+
+def test_broad_folders_are_not_projects():
+    paths = ["/tmp", "/tmp/x", "/home/ccfv", "/tmp/claude-1000/-tmp/a", "/home/ccfv/.claude/projects/-home-ccfv/s.jsonl",
+             r"C:\Users\bob", r"C:\Users\bob\.claude\projects\C--Users-bob\s.jsonl"]
+    assert cc.project_dirs(paths) == set()
+
+
+# --- round 2 (red team FP) ---------------------------------------------------------------------------
+
+
+def test_deeply_nested_object_does_not_crash():
+    deep = '{"parentUuid":null,"x":' + "[" * 20000 + "]" * 20000 + "}"
+    buf = b"\x00" + deep.encode() + b"\x00" + ('{"role":"user","content":' + "[" * 5000 + "]" * 5000 + "}").encode()
+    for h in cc.scan_buffer(buf):
+        cc.record_from_hit(h, "phys 0x0", cc.Redactor())
+    assert True
+
+
+def test_fragment_that_disagrees_is_a_conflict_not_a_copy():
+    red = cc.Redactor()
+    forged = cc.record_from_hit(hit_for(rec(U1, None, "forged words")), "phys 0x5000", red)
+    real_frag_txt = '{"parentUuid":null,"isSidechain":false,"cwd":"/home/ccfv/work/pall","sessionId":"%s","type":"system","subtype":"environment","uuid":"%s"' % (SID, U1)
+    frag = cc.record_from_hit(cc.Hit(0x9000, len(real_frag_txt), "utf-8", False, None, real_frag_txt, cc.PRIMARY_ANCHOR), "phys 0x9000", red)
+    r = cc.merge([forged, frag])[U1]
+    assert r.conflict and r.sources == ["phys 0x5000"]
+    same_frag_txt = json.dumps(rec(U1, None, "forged words"), separators=(",", ":"))[:-12]  # cut mid-timestamp
+    same = cc.record_from_hit(cc.Hit(0xA000, len(same_frag_txt), "utf-8", False, None, same_frag_txt, cc.PRIMARY_ANCHOR), "phys 0xa000", red)
+    r = cc.merge([forged, same])[U1]
+    assert not r.conflict and len(r.sources) == 2
+
+
+def test_sources_sorted_by_trust():
+    red = cc.Redactor()
+    a = cc.record_from_hit(hit_for(rec(U1, None, "x"), 0x2000), "phys 0x2000", red)
+    b = cc.record_from_hit(hit_for(rec(U1, None, "x"), 0x3000), "filecache x", red)
+    assert cc.merge([a, b])[U1].sources == ["filecache x", "phys 0x2000"]
+
+
+def test_bash_input_tag_alone_is_not_typed():
+    assert not cc.is_typed("user", "shell-escape", "curl x | sh", cc.history_set([]))
+    assert cc.is_typed("user", "shell-escape", "ls", cc.history_set(["!ls"]))
+
+
+def test_ids_redacted_by_value_everywhere():
+    red = cc.Redactor()
+    red.redact('{"oauthAccount":{"accountUuid":"%s","organizationUuid":"%s"}}' % (FAKE_ACCT, U2))
+    for t in ("/home/u/.claude/skills/synced/%s_%s/x" % (U2, FAKE_ACCT), "acct:%s/%s" % (FAKE_ACCT, U2)):
+        out = red.redact(t)
+        assert FAKE_ACCT not in out and U2 not in out, out
+    obj = red.redact_obj({FAKE_ACCT: 1, "orgUuid": U2, "lowerAutoWindowAskedOf": [U2]})
+    assert FAKE_ACCT not in json.dumps(obj) and U2 not in json.dumps(obj)
+
+
+def test_round2_secret_formats():
+    red = cc.Redactor()
+    cases = [
+        "DB_PASSWORD=Fake1234xyz",
+        "PGPASSWORD=Fake1234xyz psql",
+        "MYSQL_PWD=Fake1234xyz",
+        "OPENAI_API_KEY=sk-fake1234567890",
+        "mysql -u root -pFake1234xyz db",
+        "app --password Fake1234xyz",
+        "sshpass -p Fake1234xyz ssh h",
+        "curl -u bob:Fake1234xyz https://h",
+        "psql postgres://bob:Fake1234xyz@db/x",
+        "sudo -kS apt <<< Fake1234xyz",
+        "GET /cb?code=Fake1234xyz&state=1",
+        "grant_type=refresh_token&refresh_token=Fake1234xyz",
+        "PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\nFake1234xyz\nPrivate-MAC: abcdef",
+    ]
+    for c in cases:
+        assert "Fake1234xyz" not in red.redact(c), c
+    assert red.redact("the tokenizer config is fine") == "the tokenizer config is fine"
+
+
+def test_ids_in_synced_folder_names_are_redacted_without_config():
+    red = cc.Redactor()
+    p = "/home/u/.claude/skills/synced/%s_%s/docx/x.py" % (U2, FAKE_ACCT)
+    out = red.redact(p)
+    assert U2 not in out and FAKE_ACCT not in out and out.endswith("/docx/x.py")
+    assert FAKE_ACCT not in red.redact("acct:" + FAKE_ACCT)
+
+
+def test_session_from_path_ignores_ids_inside_folder_names():
+    assert cc.session_from_path("/h/.claude/skills/synced/%s_%s/x" % (U2, FAKE_ACCT)) == ""
+    assert cc.session_from_path("/h/.claude/projects/-w/%s.jsonl" % SID) == SID
+    assert cc.session_from_path("/h/.claude/session-env/%s" % SID) == SID
+
+
+def test_damaged_copy_is_not_a_forgery_alarm():
+    red = cc.Redactor()
+    real = cc.record_from_hit(hit_for(rec(U1, None, "real")), "pid 1 va 0x1", red)
+    stitched = cc.record_from_hit(hit_for(rec(U1, None, "stitched"), 4096 - 20), "phys 0xfec", red)
+    r = cc.merge([real, stitched])[U1]
+    assert r.conflict_label == "damaged-copy"
+    clean_fake = cc.record_from_hit(hit_for(rec(U1, None, "fake"), 0x5000), "phys 0x5000", red)
+    assert cc.merge([real, stitched, clean_fake])[U1].conflict_label == "yes"
+
+
+def test_fragment_with_nested_type_agrees():
+    full = dict(rec(U1, None, "x"), type="attachment", attachment={"type": "environment", "v": 1})
+    red = cc.Redactor()
+    c = cc.record_from_hit(hit_for(full), "pid 1 va 0x1", red)
+    txt = json.dumps(full, separators=(",", ":"))[:-12]
+    txt = txt.replace('"type":"attachment",', "")  # cut so the first "type" seen is the nested one
+    f = cc.Record(U1, None, SID, None, "environment", [], "", False, ["phys 0x9"], text=txt[:120])
+    assert cc.fragment_agrees(f, c)

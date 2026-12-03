@@ -69,7 +69,7 @@ def main(argv=None) -> int:
     tl = core.build_timeline(core.merge(recs))
     print("Timestamp\tType\tUUID\tParentUUID\tTools\tSummary\tState\tIntegrity\tConflict\tCopies\tFirstSource")
     for _d, r, _pm in tl:
-        for v, conflict in [(r, "yes" if r.conflict else "no")] + [(x, f"variant of {r.uuid}") for x in r.variants]:
+        for v, conflict in [(r, r.conflict_label)] + [(x, f"variant of {r.uuid}") for x in r.variants]:
             print(
                 "\t".join(
                     str(x)
@@ -165,14 +165,14 @@ def prompts(a) -> int:
                     e = agg.setdefault((m.role, m.kind, m.text), {"m": m, "copies": 0, "first": h.offset})
                     e["copies"] += 1
             pos = end
-    hist = {t for (_r, k, t) in agg if k == "history"}
+    hist = core.history_set(t for (_r, k, t) in agg if k == "history")
     print("When\tRole\tKind\tTyped\tSessionID\tProject\tCopies\tFirstOffset\tText(redacted)")
     rows = sorted(agg.values(), key=lambda e: (0 if e["m"].when else 1, e["m"].when, e["first"]))
     for e in rows:
         m = e["m"]
         if m.kind == "injected" and not a.injected:
             continue
-        typed = m.kind in core.TYPED_KINDS or (m.role == "user" and m.kind == "text" and m.text in hist)
+        typed = core.is_typed(m.role, m.kind, m.text, hist)
         print(
             "\t".join(
                 [m.when or "-", m.role, m.kind, "yes" if typed else "no", m.session or "-", m.project or "-",
