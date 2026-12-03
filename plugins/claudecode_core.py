@@ -73,27 +73,91 @@ def anchor_patterns(anchors: Sequence[str] = ANCHORS) -> List[Tuple[bytes, str, 
 # Redaction
 # --------------------------------------------------------------------------------------------
 
+#: JSON keys whose string value is a secret (matched in parsed objects and, quote-escaped or not, in text).
+SECRET_KEYS = (
+    "accessToken",
+    "refreshToken",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "idToken",
+    "apiKey",
+    "api_key",
+    "primaryApiKey",
+    "password",
+    "passwd",
+    "sessionKey",
+    "client_secret",
+    "clientSecret",
+    "code_verifier",
+    "authorization_code",
+    "code",
+    "secret",
+    "token",
+    "privateKey",
+    "private_key",
+)
+#: Account identifiers are reported as hashes only (like Sessions does).
+IDENTITY_KEYS = (
+    "accountUuid",
+    "organizationUuid",
+    "emailAddress",
+    "email",
+    "userId",
+    "organizationName",
+    "displayName",
+)
+_Q = r'\\{0,3}"'  # a JSON quote, possibly escaped once or twice (JSON inside a JSON string)
+
 _SECRET_PATTERNS: List[Tuple[str, re.Pattern[str], int]] = [
-    # (kind, pattern, group holding the secret)
+    # (kind, pattern, group holding the secret). Order matters: specific formats first.
+    (
+        "private-key",
+        re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"),
+        0,
+    ),
     ("anthropic-key", re.compile(r"sk-ant-[A-Za-z0-9]{2,10}-[A-Za-z0-9_\-]{16,}"), 0),
-    ("jwt", re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}"), 0),
+    ("anthropic-key-piece", re.compile(r"sk-ant-[A-Za-z0-9_\-]{6,}"), 0),
+    ("jwt", re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]{8,})?"), 0),
+    ("aws-access-key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), 0),
+    ("github-token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b"), 0),
+    ("gitlab-token", re.compile(r"\bgl(?:pat|ft|dt|rt|cbt|ptt)-[A-Za-z0-9_\-]{16,}"), 0),
+    ("slack-token", re.compile(r"\bxox[abposr]-[A-Za-z0-9\-]{10,}"), 0),
+    ("google-api-key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), 0),
     (
         "json-secret",
-        re.compile(
-            r'"(?:accessToken|refreshToken|access_token|refresh_token|id_token|idToken|apiKey|api_key|'
-            r'primaryApiKey|password|sessionKey|client_secret|code_verifier|authorization_code|code)"'
-            r'\s*:\s*"([^"\\]{8,})"'
-        ),
+        re.compile(_Q + r"(?:" + "|".join(SECRET_KEYS) + r")" + _Q + r"\s*:\s*" + _Q + r"([^\"\\]{6,})"),
+        1,
+    ),
+    (
+        "aws-secret",
+        re.compile(r"(?i)aws_secret_access_key\s*[=:]\s*[\"']?([A-Za-z0-9/+=]{40})"),
         1,
     ),
     ("bearer", re.compile(r"(?i)\bbearer\s+([A-Za-z0-9._~+/=\-]{16,})"), 1),
     ("api-key-header", re.compile(r"(?i)\bx-api-key\s*[:=]\s*([^\s\"',;]{16,})"), 1),
     ("cookie", re.compile(r"(?i)\b(?:sessionKey|__Secure-[A-Za-z0-9_\-]+)=([^\s;\"']{16,})"), 1),
+    # `echo PASS | sudo -S ...` and `printf '%s\n' PASS | sudo -S ...`
+    (
+        "sudo-password",
+        re.compile(r"(?i)\b(?:echo|printf(?:\s+'[^']*')?)\s+(?:-[a-z]+\s+)?[\"']?([^\s\"'|]{3,})[\"']?\s*\|\s*sudo\s+-S"),
+        1,
+    ),
+    # key=value / key: value assignments in shell commands, configs and prose
+    (
+        "assigned-secret",
+        re.compile(
+            r"(?i)\b(?:password|passwd|pwd|passphrase|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token)\b"
+            r"[\"']?\s*[=:]\s*[\"']?([^\s\"',;\\]{6,})"
+        ),
+        1,
+    ),
 ]
 _ANT_KIND = re.compile(r"sk-ant-([A-Za-z0-9]{2,10})-([A-Za-z0-9_\-]+)")
-#: Account identifiers are reported as hashes only (like Sessions does).
-IDENTITY_KEYS = ("accountUuid", "organizationUuid", "emailAddress", "userId")
-_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}")
+_IDENTITY_TEXT = re.compile(
+    _Q + r"(" + "|".join(IDENTITY_KEYS) + r")" + _Q + r"\s*:\s*" + _Q + r"([^\"\\]{1,256})"
+)
+_EMAIL = re.compile(r"[A-Za-z0-9._%+\-]{1,64}(?:@|%40)[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}")
 
 
 def hash12(value: str) -> str:
@@ -119,10 +183,25 @@ class Redactor:
         return f"[REDACTED:{kind}:{h}]"
 
     def redact(self, text: str) -> str:
-        """Return ``text`` with every secret replaced."""
+        """Return ``text`` with every secret replaced.
+
+        Best effort: it removes the formats listed in ``_SECRET_PATTERNS``, account identifiers by key
+        (also inside escaped JSON) and e-mail addresses. A secret in a format it does not know (for
+        example a password typed into a prompt as plain words) is not recognised."""
+
+        def _id(m: re.Match[str]) -> str:
+            s, e = m.span(2)
+            ms = m.start(0)
+            if m.group(2).startswith("[REDACTED:"):
+                return m.group(0)
+            return m.group(0)[: s - ms] + self._note("id-" + m.group(1), m.group(2)) + m.group(0)[e - ms :]
+
+        text = _IDENTITY_TEXT.sub(_id, text)
         for kind, pat, grp in _SECRET_PATTERNS:
 
             def _sub(m: re.Match[str], kind: str = kind, grp: int = grp) -> str:
+                if m.group(grp).startswith("[REDACTED:"):
+                    return m.group(0)
                 if grp == 0:
                     k = kind
                     if kind == "anthropic-key":
@@ -151,18 +230,7 @@ class Redactor:
             for k, v in obj.items():
                 if k in IDENTITY_KEYS and isinstance(v, str):
                     out[k] = self._note("id-" + k, v)
-                elif k in (
-                    "accessToken",
-                    "refreshToken",
-                    "access_token",
-                    "refresh_token",
-                    "password",
-                    "apiKey",
-                    "primaryApiKey",
-                    "sessionKey",
-                    "idToken",
-                    "id_token",
-                ) and isinstance(v, str):
+                elif k in SECRET_KEYS and k != "code" and isinstance(v, str) and len(v) >= 6:
                     out[k] = self._note("json-secret", v)
                 else:
                     out[k] = self.redact_obj(v)
@@ -259,10 +327,60 @@ _FIELD_RE = re.compile(
 )
 
 
+#: ``{"type":"X"`` values that start JSON-schema or content-block objects, never a transcript line.
+NON_RECORD_TYPES = frozenset(
+    (
+        "string",
+        "object",
+        "array",
+        "boolean",
+        "number",
+        "integer",
+        "null",
+        "text",
+        "tool_use",
+        "tool_result",
+        "image",
+        "thinking",
+        "redacted_thinking",
+        "document",
+        "function",
+        "enum",
+        "any",
+        "message",
+        "input_json_delta",
+        "text_delta",
+        "content_block_start",
+        "content_block_delta",
+        "content_block_stop",
+        "message_start",
+        "message_delta",
+        "message_stop",
+        "ping",
+        "error",
+        "base64",
+        "url",
+        "ephemeral",
+        "auto",
+        "tool",
+        "enabled",
+        "disabled",
+    )
+)
+
+
+def fragment_head(text: str) -> str:
+    """The part of a fragment that belongs to its own record: cut at the start of the next record
+    (``{"parentUuid":``) so fields of a following record are not attributed to this one."""
+    nxt = text.find(PRIMARY_ANCHOR, 1)
+    return text if nxt < 0 else text[:nxt]
+
+
 def fragment_fields(text: str) -> Dict[str, str]:
-    """Best-effort field recovery from an incomplete record (first occurrence of each key)."""
+    """Best-effort field recovery from an incomplete record (first occurrence of each key, only
+    inside this record's own text; see :func:`fragment_head`)."""
     out: Dict[str, str] = {}
-    for m in _FIELD_RE.finditer(text):
+    for m in _FIELD_RE.finditer(fragment_head(text)):
         k, v = m.group(1), m.group(2)
         if k in out:
             continue
@@ -412,6 +530,16 @@ class Record:
     sources: List[str]
     raw: Optional[dict] = None  # redacted object when complete
     text: Optional[str] = None  # redacted text when fragment
+    #: "ok", "spans-pages" (a physical-memory copy that crosses a 4 KiB page boundary: the two pages
+    #: are adjacent in RAM but may belong to different owners, so the record can be spliced) or
+    #: "self-parent" (fragment whose uuid equals its parentUuid).
+    integrity: str = "ok"
+    #: Other, different complete copies with the same uuid (forged, spliced, or edited/resumed).
+    variants: List["Record"] = dataclasses.field(default_factory=list)
+
+    @property
+    def conflict(self) -> bool:
+        return bool(self.variants)
 
     def key(self) -> str:
         if self.uuid:
@@ -463,8 +591,37 @@ def summarize(text: str, width: int = 80) -> str:
     return s if len(s) <= width else s[: width - 1] + "…"
 
 
+PAGE_SIZE = 4096
+
+
+def crosses_page(offset: int, length: int, page: int = PAGE_SIZE) -> bool:
+    """True if ``[offset, offset+length)`` touches more than one page."""
+    return length > 0 and offset // page != (offset + length - 1) // page
+
+
+def source_rank(source: str) -> int:
+    """How much a source can be trusted to be what the program itself held (lower is better):
+    a Claude process's own memory, then the page cache of Claude's files, then raw physical memory."""
+    if source.startswith("pid "):
+        return 0
+    if source.startswith("pagecache"):
+        return 1
+    return 2
+
+
 def record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
-    """Build a redacted :class:`Record` from an extraction hit."""
+    """Build a redacted :class:`Record` from an extraction hit.
+
+    ``source`` should start with ``pid <n>``, ``pagecache`` or ``phys`` (see :func:`source_rank`);
+    physical-memory copies that cross a page boundary get ``integrity="spans-pages"``."""
+    integ = "spans-pages" if source.startswith("phys") and crosses_page(h.offset, h.length) else "ok"
+    r = _record_from_hit(h, source, red)
+    if r is not None and r.integrity == "ok":
+        r.integrity = integ
+    return r
+
+
+def _record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
     if h.complete and h.obj is not None:
         o = red.redact_obj(h.obj)
         msg = o.get("message") if isinstance(o.get("message"), dict) else {}
@@ -498,17 +655,27 @@ def record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
             [source],
             raw=o,
         )
-    txt = red.redact(h.text)
+    txt = fragment_head(red.redact(h.text))
     if not txt.startswith(FRAGMENT_STARTS):
         return None  # not the start of a JSONL record (e.g. debug-log JSON, JS source in the binary)
     f = fragment_fields(txt)
+    if txt.startswith('{"type":"'):
+        # Metadata lines start with "type"; JSON-schema and content-block objects do too.
+        if f.get("type") in NON_RECORD_TYPES or not (
+            isinstance(f.get("sessionId"), str) and _UUID_RE.fullmatch(f["sessionId"])
+        ):
+            return None
     if not any(
         isinstance(f.get(k), str) and _UUID_RE.fullmatch(f[k]) for k in ("uuid", "sessionId", "parentUuid")
     ):
         return None  # e.g. anchor strings inside Claude's own JavaScript source
+    integ = "ok"
+    parent = f.get("parentUuid")
+    if parent and parent == f.get("uuid"):
+        parent, integ = None, "self-parent"
     return Record(
         f.get("uuid"),
-        f.get("parentUuid"),
+        parent,
         f.get("sessionId"),
         f.get("timestamp"),
         f.get("type"),
@@ -517,25 +684,69 @@ def record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
         False,
         [source],
         text=txt,
+        integrity=integ,
     )
 
 
+def _canonical(r: Record) -> str:
+    return json.dumps(r.raw, sort_keys=True, ensure_ascii=False) if r.raw is not None else (r.text or "")
+
+
+def _better(a: Record, b: Record) -> bool:
+    """True if ``a`` is a better primary copy than ``b``: complete over fragment, then the more trusted
+    source, then a copy that does not span pages."""
+    ka = (not a.complete, min(map(source_rank, a.sources)), a.integrity != "ok")
+    kb = (not b.complete, min(map(source_rank, b.sources)), b.integrity != "ok")
+    return ka < kb
+
+
 def merge(records: Iterable[Record]) -> Dict[str, Record]:
-    """De-duplicate by uuid. A complete copy wins over fragments; sources are merged."""
-    out: Dict[str, Record] = {}
+    """De-duplicate by uuid.
+
+    Identical copies are merged (their sources listed). Complete copies with the same uuid but different
+    content are NOT merged silently: the best copy (see :func:`_better`) becomes the primary and every
+    other version is kept in ``variants``, so the output can show the conflict. A forged or spliced
+    record that reuses a real uuid is therefore reported, never counted as corroboration."""
+    groups: Dict[str, List[Record]] = {}
     for r in records:
-        k = r.key()
-        cur = out.get(k)
-        if cur is None:
-            out[k] = r
+        groups.setdefault(r.key(), []).append(r)
+    out: Dict[str, Record] = {}
+    for k, lst in groups.items():
+        versions: Dict[str, Record] = {}
+        frags: List[Record] = []
+        for r in lst:
+            if not r.complete:
+                frags.append(r)
+                continue
+            c = _canonical(r)
+            cur = versions.get(c)
+            if cur is None:
+                versions[c] = dataclasses.replace(r, sources=list(r.sources), variants=[])
+            else:
+                for s in r.sources:
+                    if s not in cur.sources:
+                        cur.sources.append(s)
+                if cur.integrity != "ok" and r.integrity == "ok":
+                    cur.integrity = "ok"  # one clean copy of identical content is enough
+        cands = list(versions.values())
+        if not cands:
+            best = dataclasses.replace(frags[0], sources=list(frags[0].sources), variants=[])
+            for f in frags[1:]:
+                for s in f.sources:
+                    if s not in best.sources:
+                        best.sources.append(s)
+            out[k] = best
             continue
-        if r.complete and not cur.complete:
-            r.sources = cur.sources + r.sources
-            out[k] = r
-        else:
-            for s in r.sources:
-                if s not in cur.sources:
-                    cur.sources.append(s)
+        best = cands[0]
+        for c in cands[1:]:
+            if _better(c, best):
+                best = c
+        best.variants = [c for c in cands if c is not best]
+        for f in frags:
+            for s in f.sources:
+                if s not in best.sources:
+                    best.sources.append(s)
+        out[k] = best
     return out
 
 
@@ -616,44 +827,101 @@ def scan_buffer(buf: bytes, base: int = 0, anchors: Sequence[str] = ANCHORS) -> 
 # Bash tool command lines
 # --------------------------------------------------------------------------------------------
 
-#: How Claude Code's Bash tool wraps a command on Linux (observed in 2.1.334):
-#: /bin/bash -c "source <snapshot> 2>/dev/null || true && ... && eval '<cmd>' < /dev/null && pwd -P >| /tmp/claude-XXXX-cwd"
-_EVAL_RE = re.compile(r"eval '((?:[^']|'\\'')*)' < /dev/null && pwd -P >\| (/tmp/claude-[0-9a-f]+-cwd)")
-_SNAPSHOT_RE = re.compile(r"source (\S*/\.claude/shell-snapshots/snapshot-[a-z]+-\d+-[a-z0-9]+\.sh)")
+#: How Claude Code's Bash tool wraps a command (seen in 2.1.334 and 2.1.335 on Linux; Git Bash on
+#: Windows runs the same shell code with Windows temp paths):
+#:   bash -c "source <snapshot> 2>/dev/null || true && ... && eval '<cmd>' < /dev/null && pwd -P >| <tmp>/claude-XXXX-cwd"
+#: Only ``eval '<cmd>'`` is required. To avoid matching ``eval '`` in unrelated text, the wrapper must
+#: also carry the cwd file (within 400 characters after) or a shell-snapshot path (within 4 KiB
+#: before); the exact text in between may change between versions without hiding the command.
+_EVAL_RE = re.compile(r"eval '((?:[^']|'\\'')*)'")
+_CWD_FILE_RE = re.compile(r"[^\s'\"|>]*claude-[0-9a-f]{3,}-cwd")
+_SNAPSHOT_RE = re.compile(r"(\S*[/\\]\.claude[/\\]shell-snapshots[/\\]snapshot-[a-z]+-\d+-[a-z0-9]+\.sh)")
+#: Tool names whose input.command is a shell command line.
+SHELL_TOOLS = ("Bash", "PowerShell")
+
+
+def _wrapper_at(text: str, m: re.Match[str], prefix: str) -> Optional[Dict[str, str]]:
+    cwd = _CWD_FILE_RE.search(text, m.end(), m.end() + 400)
+    snaps = _SNAPSHOT_RE.findall(prefix)
+    if not cwd and not snaps:
+        return None
+    return {
+        "command": m.group(1).replace("'\\''", "'"),
+        "cwd_file": cwd.group(0) if cwd else "",
+        "snapshot": snaps[-1] if snaps else "",
+    }
 
 
 def parse_bash_wrapper(text: str) -> Optional[Dict[str, str]]:
     """Recover the agent's command from a Bash-tool wrapper string (argv or heap copy).
 
     Returns ``{"command", "cwd_file", "snapshot"}`` or None. Single quotes escaped by the wrapper
-    as ``'\\''`` are restored.
-    """
-    m = _EVAL_RE.search(text)
-    if not m:
-        return None
-    snap = _SNAPSHOT_RE.search(text)
-    return {
-        "command": m.group(1).replace("'\\''", "'"),
-        "cwd_file": m.group(2),
-        "snapshot": snap.group(1) if snap else "",
-    }
+    as ``'\\''`` are restored."""
+    for m in _EVAL_RE.finditer(text):
+        got = _wrapper_at(text, m, text[max(0, m.start() - 4096) : m.start()])
+        if got:
+            return got
+    return None
 
 
-def find_bash_wrappers(buf: bytes) -> Iterator[Tuple[int, Dict[str, str]]]:
-    """Yield (offset, parsed) for every wrapper string in a buffer (UTF-8 only; argv is bytes)."""
-    for m in re.finditer(rb"eval '", buf):
+def find_bash_wrappers(buf: bytes, enc: str = "utf-8") -> Iterator[Tuple[int, Dict[str, str]]]:
+    """Yield (offset, parsed) for every wrapper string in a buffer, in UTF-8 or UTF-16LE."""
+    width = 1 if enc == "utf-8" else 2
+    pat = re.escape("eval '".encode(enc))
+    for m in re.finditer(pat, buf):
+        st = m.start()
+        if width == 2 and st % 2:
+            continue
         # Decode prefix and tail separately: with errors="replace" a byte offset is not a str index.
-        tail = bytes(buf[m.start() : m.start() + 65536]).decode("utf-8", "replace")
+        tail = bytes(buf[st : st + 65536 * width]).decode(enc, "replace")
         em = _EVAL_RE.match(tail)
         if not em:
             continue
-        prefix = bytes(buf[max(0, m.start() - 4096) : m.start()]).decode("utf-8", "replace")
-        snaps = _SNAPSHOT_RE.findall(prefix)
-        yield m.start(), {
-            "command": em.group(1).replace("'\\''", "'"),
-            "cwd_file": em.group(2),
-            "snapshot": snaps[-1] if snaps else "",
-        }
+        p0 = max(0, st - 4096 * width)
+        p0 -= (st - p0) % width
+        prefix = bytes(buf[p0:st]).decode(enc, "replace")
+        got = _wrapper_at(tail, em, prefix)
+        if got:
+            yield st, got
+
+
+def shell_tool_uses(obj) -> Iterator[Dict[str, str]]:
+    """Every shell tool call (``{"type":"tool_use","name":"Bash","input":{"command":...}}``) anywhere in
+    a parsed JSON value - a transcript record, an API request body or a bare content block - with the
+    session, cwd and timestamp of the nearest enclosing record."""
+    stack: List[Tuple[object, Dict[str, str]]] = [(obj, {})]
+    while stack:
+        o, ctx = stack.pop()
+        if isinstance(o, list):
+            stack.extend((x, ctx) for x in o)
+            continue
+        if not isinstance(o, dict):
+            continue
+        ctx = _context(o, ctx)
+        if o.get("type") == "tool_use" and o.get("name") in SHELL_TOOLS and isinstance(o.get("input"), dict):
+            cmd = o["input"].get("command")
+            if isinstance(cmd, str) and cmd:
+                yield {
+                    "id": str(o.get("id") or ""),
+                    "tool": str(o["name"]),
+                    "command": cmd,
+                    "description": str(o["input"].get("description") or ""),
+                    **ctx,
+                }
+            continue
+        stack.extend((v, ctx) for v in o.values() if isinstance(v, (dict, list)))
+
+
+def _context(o: dict, ctx: Dict[str, str]) -> Dict[str, str]:
+    """Inherit session/cwd/timestamp from an enclosing record (transcript line, history entry)."""
+    new = dict(ctx)
+    for k, dst in (("sessionId", "session"), ("cwd", "cwd"), ("project", "project"), ("timestamp", "when")):
+        v = o.get(k)
+        if isinstance(v, str) and v:
+            new[dst] = v
+        elif k == "timestamp" and isinstance(v, (int, float)):
+            new[dst] = _when(v)
+    return new
 
 
 # --------------------------------------------------------------------------------------------
@@ -663,24 +931,37 @@ def find_bash_wrappers(buf: bytes) -> Iterator[Tuple[int, Dict[str, str]]]:
 _ANSI = re.compile(
     r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]"
 )
+#: Cursor moves that stand for whitespace in a frame. Claude Code 2.1.335's renderer positions words
+#: with "cursor to column" (CSI n G) instead of writing spaces; without this, words glue together.
+_CURSOR_COL = re.compile(r"\x1b\[\d*[CG]")
+_CURSOR_ROW = re.compile(r"\x1b\[\d*(?:;\d*)?[Hf]|\x1b\[\d*[ABEFd]")
 
 
-def screen_lines(buf: bytes, hit: int, min_len: int = 8, max_len: int = 400) -> List[str]:
-    """Text lines of the NUL-delimited run around ``hit`` (an ESC[ position) with ANSI stripped.
+def screen_run(buf: bytes, hit: int, min_len: int = 8, max_len: int = 400) -> Tuple[int, List[str]]:
+    """``(run_start, lines)`` for the NUL-delimited run around ``hit`` (an ESC[ position).
 
-    Claude Code's Ink renderer writes ANSI-escaped frames; these write buffers stay in the heap and
-    hold the conversation as displayed, even when no transcript JSON is left."""
+    Claude Code's terminal renderer writes ANSI-escaped frames; these write buffers stay in the heap
+    and hold the conversation as displayed, even when no transcript JSON is left. ``run_start`` (offset
+    of the run in ``buf``) lets a caller count each buffer once however many escapes it contains."""
     start = buf.rfind(b"\x00", 0, hit) + 1
     end = buf.find(b"\x00", hit)
     if end < 0:
         end = len(buf)
-    txt = _ANSI.sub("", buf[start:end].decode("utf-8", "replace"))
+    txt = buf[start:end].decode("utf-8", "replace")
+    txt = _CURSOR_ROW.sub("\n", txt)
+    txt = _CURSOR_COL.sub(" ", txt)
+    txt = _ANSI.sub("", txt)
     out = []
     for line in txt.splitlines():
         line = " ".join(line.split())
         if min_len <= len(line) <= max_len and line.count("�") * 4 < len(line):
             out.append(line)
-    return out
+    return start, out
+
+
+def screen_lines(buf: bytes, hit: int, min_len: int = 8, max_len: int = 400) -> List[str]:
+    """Text lines of the NUL-delimited run around ``hit`` with ANSI stripped (see :func:`screen_run`)."""
+    return screen_run(buf, hit, min_len, max_len)[1]
 
 
 # --------------------------------------------------------------------------------------------
@@ -688,23 +969,109 @@ def screen_lines(buf: bytes, hit: int, min_len: int = 8, max_len: int = 400) -> 
 # --------------------------------------------------------------------------------------------
 
 PROMPT_ANCHORS = ('"role":"user"', '"role":"assistant"', '"display":"', '"lastPrompt":"')
-_INJECTED = ("<system-reminder>", "<command-", "<local-command", "<bash-", "Caveat: ")
+
+#: Text that Claude Code itself puts into user-role messages (never typed by a person).
+INJECTED_PREFIXES = (
+    "<system-reminder>",
+    "<local-command-caveat>",
+    "Caveat: ",
+    "[SUGGESTION MODE",
+    "<task-notification>",
+    "<session>",
+    "<user-memory-input>",
+)
+#: Tags of things the user did type, wrapped by Claude Code: ``!cmd`` shell escapes and slash commands.
+_BASH_INPUT = re.compile(r"^\s*<bash-input>([\s\S]*?)</bash-input>")
+_SLASH = re.compile(r"<command-name>([\s\S]*?)</command-name>")
+_SLASH_ARGS = re.compile(r"<command-args>([\s\S]*?)</command-args>")
+#: Output of those, also wrapped by Claude Code (role "tool").
+_TOOL_OUT = ("<bash-stdout>", "<bash-stderr>", "<local-command-stdout>", "<local-command-stderr>")
+#: Longest text kept per tool input/output (characters, before redaction).
+MAX_TOOL_TEXT = 4000
+
+#: Kinds a person typed (history = the prompt-history file; the others are typed commands).
+TYPED_KINDS = ("history", "shell-escape", "slash-command")
+
+
+@dataclasses.dataclass(frozen=True, order=True)
+class Message:
+    """One conversation item recovered from memory."""
+
+    order: int  # index in the longest ``messages`` array it came from, -1 if none
+    role: str  # user, assistant, tool, system
+    kind: str  # history, text, tool_use, tool_result, shell-escape, slash-command, shell-output, injected, last-prompt
+    text: str  # NOT redacted
+    when: str = ""  # ISO-8601 UTC (only history entries carry their own time)
+    session: str = ""
+    project: str = ""
+
+
+def classify_user_text(text: str) -> Tuple[str, str, str]:
+    """``(role, kind, text)`` for the text of a user-role message: typed text, a typed ``!command`` or
+    slash command, tool/command output, or context Claude Code injected itself."""
+    s = text.lstrip()
+    m = _BASH_INPUT.match(s)
+    if m:
+        return "user", "shell-escape", m.group(1)
+    m = _SLASH.search(s)
+    if m and s.startswith(("<command-name>", "<command-message>")):
+        args = _SLASH_ARGS.search(s)
+        return "user", "slash-command", (m.group(1).strip() + " " + (args.group(1).strip() if args else "")).strip()
+    if s.startswith(_TOOL_OUT):
+        return "tool", "shell-output", s
+    if s.startswith(INJECTED_PREFIXES):
+        return "system", "injected", s
+    return "user", "text", text
+
+
+def _clip(s: str) -> str:
+    return s if len(s) <= MAX_TOOL_TEXT else s[: MAX_TOOL_TEXT - 1] + "…"
 
 
 def _block_texts(content) -> Iterator[Tuple[str, str]]:
-    """(kind, text) for a message ``content`` (str or list of blocks)."""
+    """(kind, text) for a message ``content`` (str or list of blocks). Tool calls include what was
+    written: Write content, Edit old/new strings, the shell command; tool results include their text."""
     if isinstance(content, str):
         yield "text", content
         return
     for b in content if isinstance(content, list) else []:
         if not isinstance(b, dict):
             continue
-        if b.get("type") == "text" and isinstance(b.get("text"), str):
+        t = b.get("type")
+        if t == "text" and isinstance(b.get("text"), str):
             yield "text", b["text"]
-        elif b.get("type") == "tool_use":
-            inp = b.get("input") or {}
-            arg = inp.get("command") or inp.get("file_path") or json.dumps(inp, ensure_ascii=False)
-            yield "tool_use", f"[{b.get('name', '?')}] {arg}"
+        elif t == "tool_use":
+            yield "tool_use", tool_use_text(b)
+        elif t == "tool_result":
+            c = b.get("content")
+            if isinstance(c, list):
+                c = "\n".join(str(x.get("text", "")) for x in c if isinstance(x, dict) and x.get("type") == "text")
+            if isinstance(c, str) and c.strip():
+                yield "tool_result", _clip(c)
+
+
+def tool_use_text(b: dict) -> str:
+    """One readable line (plus body) for a tool_use block."""
+    name = str(b.get("name", "?"))
+    inp = b.get("input") if isinstance(b.get("input"), dict) else {}
+    path = inp.get("file_path") or inp.get("notebook_path") or inp.get("path") or ""
+    if isinstance(inp.get("command"), str):
+        return f"[{name}] {inp['command']}"
+    if name == "Write" and isinstance(inp.get("content"), str):
+        body = inp["content"]
+        return f"[Write] {path} ({len(body)} chars, sha256 {hash12(body)}):\n{_clip(body)}"
+    if name in ("Edit", "MultiEdit"):
+        edits = inp.get("edits") if isinstance(inp.get("edits"), list) else [inp]
+        parts = []
+        for e in edits:
+            if isinstance(e, dict):
+                parts.append(f"- {e.get('old_string', '')!s}\n+ {e.get('new_string', '')!s}")
+        return f"[{name}] {path}:\n" + _clip("\n".join(parts))
+    if name == "NotebookEdit" and isinstance(inp.get("new_source"), str):
+        return f"[NotebookEdit] {path}:\n{_clip(inp['new_source'])}"
+    if path:
+        return f"[{name}] {path}"
+    return f"[{name}] " + _clip(json.dumps(inp, ensure_ascii=False))
 
 
 def _when(v) -> str:
@@ -719,31 +1086,45 @@ def _when(v) -> str:
     return v if isinstance(v, str) and re.match(r"\d{4}-\d\d-\d\dT", v) else ""
 
 
-def messages_from_obj(obj) -> Iterator[Tuple[int, str, str, str, str]]:
-    """Walk a parsed JSON value and yield (order, role, kind, text, when) for every conversation message.
+def messages_from_obj(obj) -> Iterator[Message]:
+    """Walk a parsed JSON value and yield a :class:`Message` for every conversation item.
 
     ``order`` is the index inside the longest ``messages`` array seen in ``obj`` (-1 if none), so a
-    recovered API request body gives the conversation in its original order. Injected context blocks
-    (system reminders, command caveats) are skipped."""
-    stack = [(obj, -1)]
+    recovered API request body gives the conversation in its original order. Prompt-history entries
+    (``{"display":..., "timestamp":..., "sessionId":..., "project":...}``) keep their session and project,
+    so a prompt recovered from a freed page still says which session and directory it belonged to.
+    Every item is classified (see :func:`classify_user_text`); nothing is dropped here."""
+    stack: List[Tuple[object, int, Dict[str, str]]] = [(obj, -1, {})]
     while stack:
-        o, idx = stack.pop()
+        o, idx, ctx = stack.pop()
         if isinstance(o, list):
-            is_msgs = all(isinstance(x, dict) and x.get("role") in ("user", "assistant") for x in o) and o
-            stack.extend((x, i if is_msgs else idx) for i, x in enumerate(o))
-        elif isinstance(o, dict):
-            role = o.get("role")
-            if role in ("user", "assistant") and "content" in o:
-                for kind, text in _block_texts(o["content"]):
-                    if text.strip() and not text.lstrip().startswith(_INJECTED):
-                        yield idx, role, kind, text, ""
-                continue
-            if isinstance(o.get("display"), str) and ("sessionId" in o or "project" in o or "timestamp" in o):
-                if not o["display"].lstrip().startswith(_INJECTED):
-                    yield idx, "user", "history", o["display"], _when(o.get("timestamp"))
-            if isinstance(o.get("lastPrompt"), str):
-                yield idx, "user", "last-prompt", o["lastPrompt"], ""
-            stack.extend((v, idx) for v in o.values() if isinstance(v, (dict, list)))
+            is_msgs = bool(o) and all(isinstance(x, dict) and x.get("role") in ("user", "assistant") for x in o)
+            stack.extend((x, i if is_msgs else idx, ctx) for i, x in enumerate(o))
+            continue
+        if not isinstance(o, dict):
+            continue
+        ctx = _context(o, ctx)
+        sess, proj = ctx.get("session", ""), ctx.get("project", "") or ctx.get("cwd", "")
+        role = o.get("role")
+        if role in ("user", "assistant") and "content" in o:
+            for kind, text in _block_texts(o["content"]):
+                if not text.strip():
+                    continue
+                r, k, t = (role, kind, text)
+                if role == "user" and kind == "text":
+                    r, k, t = classify_user_text(text)
+                elif kind == "tool_result":
+                    r = "tool"
+                yield Message(idx, r, k, t, "", sess, proj)
+            continue
+        if isinstance(o.get("display"), str) and ("sessionId" in o or "project" in o or "timestamp" in o):
+            r, k, t = classify_user_text(o["display"])
+            if k == "text":
+                k = "history"
+            yield Message(idx, r, k, t, _when(o.get("timestamp")), sess, proj)
+        if isinstance(o.get("lastPrompt"), str):
+            yield Message(idx, "user", "last-prompt", o["lastPrompt"], "", sess, proj)
+        stack.extend((v, idx, ctx) for v in o.values() if isinstance(v, (dict, list)))
 
 
 def embedded_in_source(before: bytes, enc: str) -> bool:
@@ -751,3 +1132,52 @@ def embedded_in_source(before: bytes, enc: str) -> bool:
     literal inside program text (e.g. help examples), not data the program serialized."""
     ch = before[-2:-1] if enc == "utf-16-le" else before[-1:]
     return ch in (b"'", b'"', b"`")
+
+
+# --------------------------------------------------------------------------------------------
+# Files Claude Code leaves outside the transcript (for page-cache / file-object listings)
+# --------------------------------------------------------------------------------------------
+
+#: (kind, regex on a path with / or \ separators). Purge removes transcripts, file history and the
+#: prompt history; these survive it and prove that a session existed.
+ARTIFACT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple(
+    (k, re.compile(p, re.I))
+    for k, p in (
+        ("transcript", r"[/\\]\.claude[/\\]projects[/\\][^/\\]+[/\\][^/\\]+\.jsonl$"),
+        ("prompt-history", r"[/\\]\.claude[/\\]history\.jsonl$"),
+        ("purge-tombstone", r"[/\\]\.claude[/\\]state[/\\]deleted-transcripts[/\\]"),
+        ("session-registry", r"[/\\]\.claude[/\\]sessions[/\\]\d+\.json$"),
+        ("session-env", r"[/\\]\.claude[/\\]session-env[/\\]"),
+        ("shell-snapshot", r"[/\\]\.claude[/\\]shell-snapshots[/\\]"),
+        ("file-history", r"[/\\]\.claude[/\\]file-history[/\\]"),
+        ("todos", r"[/\\]\.claude[/\\]todos[/\\]"),
+        ("config-backup", r"[/\\]\.claude[/\\]backups[/\\]"),
+        ("credentials", r"[/\\]\.claude[/\\]\.credentials\.json$"),
+        ("config", r"[/\\]\.claude\.json$"),
+        ("claude-other", r"[/\\]\.claude[/\\]"),
+        ("bash-tool-output", r"[/\\]claude-\d+[/\\].+[/\\]tasks[/\\][^/\\]+\.output$"),
+        ("bash-tool-cwd", r"[/\\]claude-[0-9a-f]{3,}-cwd$"),
+        ("claude-tmp", r"[/\\](?:tmp|temp)[/\\]claude-"),
+    )
+)
+#: Never read or preview these (they hold credentials).
+SECRET_FILE_KINDS = ("credentials",)
+
+
+def artifact_kind(path: str) -> Optional[str]:
+    """Kind of a Claude Code artifact path (see :data:`ARTIFACT_PATTERNS`), or None."""
+    for k, p in ARTIFACT_PATTERNS:
+        if p.search(path or ""):
+            return k
+    return None
+
+
+_SESSION_UUID_IN_PATH = re.compile(
+    r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I
+)
+
+
+def session_from_path(path: str) -> str:
+    """The session uuid in a Claude Code artifact path (transcript, session-env, tasks dir), or ''."""
+    m = _SESSION_UUID_IN_PATH.search(path or "")
+    return m.group(1) if m else ""

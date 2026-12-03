@@ -256,15 +256,19 @@ def test_messages_from_api_request_body():
             {"role": "user", "content": "Read it back"},
         ],
     }
-    got = sorted(cc.messages_from_obj(body))
+    got = sorted((m.order, m.role, m.kind, m.text) for m in cc.messages_from_obj(body))
     assert got == [
-        (0, "user", "text", "Create notes.txt", ""),
-        (1, "assistant", "tool_use", "[Bash] echo hi; sleep 9", ""),
-        (2, "user", "text", "Read it back", ""),
+        (0, "system", "injected", "<system-reminder>ctx</system-reminder>"),
+        (0, "user", "text", "Create notes.txt"),
+        (1, "assistant", "tool_use", "[Bash] echo hi; sleep 9"),
+        (2, "user", "text", "Read it back"),
     ]
     h = list(cc.messages_from_obj({"display": "hello", "sessionId": "s", "timestamp": 1796225064123}))
-    assert h == [(-1, "user", "history", "hello", "2026-12-02T15:24:24.123Z")]
-    assert list(cc.messages_from_obj({"lastPrompt": "x"})) == [(-1, "user", "last-prompt", "x", "")]
+    assert [(m.role, m.kind, m.text, m.when, m.session) for m in h] == [
+        ("user", "history", "hello", "2026-12-02T15:24:24.123Z", "s")
+    ]
+    lp = list(cc.messages_from_obj({"lastPrompt": "x"}))
+    assert [(m.role, m.kind, m.text) for m in lp] == [("user", "last-prompt", "x")]
 
 
 def test_embedded_in_source():
