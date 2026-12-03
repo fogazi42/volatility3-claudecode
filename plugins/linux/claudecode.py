@@ -4,15 +4,17 @@
 #
 """Volatility 3 plugins for Claude Code (Anthropic's agentic coding CLI) on Linux.
 
-* ``linux.claudecode.Sessions``   - one row per Claude Code process: identity, project, session IDs,
-  account presence and secret inventory (counts and hash prefixes only).
-* ``linux.claudecode.Commands``   - shells spawned by the agent's Bash tool, with the process chain
-  back to Claude and the recovered command.
-* ``linux.claudecode.Transcript`` - transcript records (JSONL) recovered from process memory,
-  physical memory (freed pages) or the page cache, ordered by the ``parentUuid`` chain.
+* ``linux.claudecode.Sessions``   - one row per running Claude Code process: identity, project, session
+  IDs, account presence and secret inventory (counts and hash prefixes only).
+* ``linux.claudecode.Prompts``    - what the user typed and what Claude answered, wrote and ran.
+* ``linux.claudecode.Commands``   - shell commands run by the agent's Bash tool.
+* ``linux.claudecode.Transcript`` - transcript records (JSONL), ordered by the ``parentUuid`` chain, with
+  conflicting copies shown.
+* ``linux.claudecode.Screen``     - the conversation as rendered on Claude's terminal UI.
+* ``linux.claudecode.Files``      - Claude Code files known to the kernel, incl. what survives a purge.
 
-All output is redacted: OAuth tokens, API keys, bearer headers, cookies and e-mail addresses are
-replaced by ``[REDACTED:<kind>:<sha256[:12]>]``. There is no option that prints secrets.
+All output is redacted (best effort, see ``claudecode_core.Redactor``): tokens, keys, account ids and
+e-mail addresses are replaced by ``[REDACTED:<kind>:<sha256[:12]>]``. There is no option that prints them.
 """
 
 from __future__ import annotations
@@ -440,6 +442,73 @@ def extract_from_layer(context, layer_name: str, sections, progress_callback=Non
         yield h
 
 
+
+
+def anon_sections(task) -> List[Tuple[int, int]]:
+    """Sections of VMAs that are not backed by a file (heap, anonymous mmap, stack). Render buffers
+    and conversation data live there; the claude binary's own strings live in file-backed VMAs."""
+    out: List[Tuple[int, int]] = []
+    try:
+        for vma in task.mm.get_vma_iter():
+            try:
+                if vma.vm_file and int(vma.vm_file) != 0:
+                    continue
+            except exceptions.InvalidAddressException:
+                pass
+            start, end = int(vma.vm_start), int(vma.vm_end)
+            if end > start:
+                out.append((start, end - start))
+    except (exceptions.InvalidAddressException, AttributeError) as e:
+        vollog.warning(f"VMA walk of pid {int(task.pid)} stopped early after {len(out)} sections: {e!r}")
+    return out
+
+
+class PhysOwners:
+    """Which user process maps a physical page (built once, on demand).
+
+    A hit in raw physical memory proves only that the bytes are somewhere in RAM. If the page is mapped
+    by a process, its owner is named; ``unowned`` means no user process maps it (freed memory, page
+    cache or kernel memory). Built from every user process's page tables, so it reflects the moment of
+    acquisition only."""
+
+    def __init__(self, context, kernel_name: str):
+        self.context = context
+        self.kernel = kernel_name
+        self._map: Optional[Dict[int, Tuple[int, str]]] = None
+
+    def _build(self) -> Dict[int, Tuple[int, str]]:
+        out: Dict[int, Tuple[int, str]] = {}
+        for task in pslist.PsList.list_tasks(self.context, self.kernel):
+            try:
+                if not task.mm or int(task.pid) != int(task.tgid):
+                    continue
+                pid, comm = int(task.pid), utility.array_to_string(task.comm)
+                layer_name = task.add_process_layer()
+                if not layer_name:
+                    continue
+                layer = self.context.layers[layer_name]
+                for start, size in safe_sections(task):
+                    for _o, _sl, moff, mlen, _ln in layer.mapping(start, size, ignore_errors=True):
+                        for pa in range(moff & ~0xFFF, moff + mlen, 0x1000):
+                            out.setdefault(pa >> 12, (pid, comm))
+            except exceptions.InvalidAddressException:
+                continue
+        return out
+
+    def label(self, paddr: int) -> str:
+        if self._map is None:
+            self._map = self._build()
+        o = self._map.get(paddr >> 12)
+        return f"pid {o[0]} {o[1]}" if o else "unowned"
+
+
+def phys_layer(context, kernel_name: str) -> Tuple[str, List[Tuple[int, int]]]:
+    vmlinux = context.modules[kernel_name]
+    phys = context.layers[vmlinux.layer_name].config["memory_layer"]
+    layer = context.layers[phys]
+    return phys, [(layer.minimum_address, layer.maximum_address - layer.minimum_address)]
+
+
 def _common_requirements() -> List[interfaces.configuration.RequirementInterface]:
     return [
         requirements.ModuleRequirement(
@@ -464,6 +533,32 @@ def _common_requirements() -> List[interfaces.configuration.RequirementInterface
     ]
 
 
+def _physical_requirements(what: str) -> List[interfaces.configuration.RequirementInterface]:
+    return [
+        requirements.BooleanRequirement(
+            name="physical",
+            description=f"Also scan all physical memory for {what} (finds freed pages; no owner)",
+            default=False,
+            optional=True,
+        ),
+        requirements.BooleanRequirement(
+            name="owners",
+            description="With --physical: name the process that maps each physical hit, or 'unowned' "
+            "(walks every process's page tables once)",
+            default=False,
+            optional=True,
+        ),
+    ]
+
+
+def _no_claude_warning(found: bool) -> None:
+    if not found:
+        vollog.warning(
+            "no live Claude Code process in this image. Use --physical to search freed memory and "
+            "linux.claudecode.Files for files that survive 'claude purge'."
+        )
+
+
 # --------------------------------------------------------------------------------------------
 # Sessions
 # --------------------------------------------------------------------------------------------
@@ -473,7 +568,7 @@ class Sessions(interfaces.plugins.PluginInterface):
     """One row per Claude Code process: identity, project, session IDs, account and secret inventory."""
 
     _required_framework_version = (2, 13, 0)
-    _version = (1, 0, 0)
+    _version = (2, 0, 0)
 
     @classmethod
     def get_requirements(cls):
@@ -482,32 +577,31 @@ class Sessions(interfaces.plugins.PluginInterface):
     def _generator(self):
         kernel = self.config["kernel"]
         registry = claude_session_registry(self.context, kernel)
+        found = False
         for task, comm, exe, argv in iter_claude_tasks(
             self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
         ):
+            found = True
             red = core.Redactor()
             env = task_env(self.context, task)
             cwd = task_cwd(task)
             sessions = set()
             accounts = set()
-            files = []
             try:
                 for _fd, _filp, path in linux.LinuxUtilities.files_descriptors_for_process(
                     self.context, self.context.modules[kernel].symbol_table_name, task
                 ):
-                    files.append(path)
                     m = _SESSION_IN_PATH.search(path or "")
                     if m:
                         sessions.add(m.group(1))
             except exceptions.InvalidAddressException:
                 pass
-            # Records and identity strings in the process' own memory
             layer_name = task.add_process_layer()
             n_rec = 0
             if layer_name:
                 sections = safe_sections(task)
                 for h in extract_from_layer(self.context, layer_name, sections):
-                    r = core.record_from_hit(h, "", red)
+                    r = core.record_from_hit(h, "pid", red)
                     if r and r.session:
                         sessions.add(r.session)
                         n_rec += 1
@@ -520,9 +614,13 @@ class Sessions(interfaces.plugins.PluginInterface):
             reg = registry.get(int(task.pid), {})
             if reg.get("sessionId"):
                 sessions.add(reg["sessionId"])
+            if env.get("CLAUDE_CODE_SESSION_ID"):
+                sessions.add(env["CLAUDE_CODE_SESSION_ID"])
             secrets = red.counts()
             sec_txt = "; ".join(
-                f"{k}={n} [{','.join(h)}]" for k, (n, h) in sorted(secrets.items()) if k != "email"
+                f"{k}={n} [{','.join(h)}]"
+                for k, (n, h) in sorted(secrets.items())
+                if k != "email" and not k.startswith("id-")
             )
             yield 0, (
                 int(task.pid),
@@ -539,6 +637,7 @@ class Sessions(interfaces.plugins.PluginInterface):
                 red.redact(" ".join(argv or []))[:200],
                 str(len([k for k in env if k.startswith(("CLAUDE", "ANTHROPIC"))])),
             )
+        _no_claude_warning(found)
 
     def run(self):
         return renderers.TreeGrid(
@@ -565,29 +664,67 @@ class Sessions(interfaces.plugins.PluginInterface):
 # Commands
 # --------------------------------------------------------------------------------------------
 
+_TOOL_USE_ANCHORS = ('"type":"tool_use"',)
+
+
+def tool_uses_in_layer(context, layer_name: str, sections, progress_callback=None):
+    """Yield (hit, tool_use dict) for every shell tool call in JSON anywhere in a layer: transcript
+    records, API request bodies, streamed content blocks."""
+    read = layer_reader(context, layer_name)
+    covered: Dict[str, int] = {}
+    for off, a, enc in sorted(scan_layer_anchors(context, layer_name, sections, progress_callback, _TOOL_USE_ANCHORS)):
+        if off < covered.get(enc, -1):
+            continue
+        h = core.extract_at(read, off, a, enc, want_record=False)
+        if h is None or not h.complete:
+            continue
+        covered[enc] = max(covered.get(enc, -1), h.end)
+        if core.embedded_in_source(read(h.offset - 2, 2), enc):
+            continue
+        for u in core.shell_tool_uses(h.obj):
+            yield h, u
+
+
+def wrappers_in_layer(context, layer_name: str, sections, progress_callback=None):
+    """Yield (offset, parsed) for Bash-tool wrapper strings (UTF-8 and UTF-16LE) in a layer."""
+    read = layer_reader(context, layer_name)
+    layer = context.layers[layer_name]
+    for enc in ("utf-8", "utf-16-le"):
+        w = 1 if enc == "utf-8" else 2
+        for off in layer.scan(
+            context=context,
+            scanner=scanners.BytesScanner("eval '".encode(enc)),
+            sections=sections,
+            progress_callback=progress_callback,
+        ):
+            base = max(0, off - 4096 * w)
+            for rel, parsed in core.find_bash_wrappers(read(base, (off - base) + 65536 * w), enc):
+                if base + rel == off:
+                    yield off, parsed
+                    break
+
 
 class Commands(interfaces.plugins.PluginInterface):
-    """Shells spawned by Claude Code's Bash tool, with the chain back to Claude and the command."""
+    """Shell commands run by Claude Code's Bash tool: live shells with the process chain back to Claude,
+    and tool calls / spawn strings recovered from Claude's memory or (``--physical``) all of RAM."""
 
     _required_framework_version = (2, 13, 0)
-    _version = (1, 0, 0)
+    _version = (2, 0, 0)
 
     @classmethod
     def get_requirements(cls):
-        return _common_requirements() + [
-            requirements.BooleanRequirement(
-                name="physical",
-                description="Also scan all physical memory (freed pages) for Bash tool_use records and spawn strings",
-                default=False,
-                optional=True,
-            ),
-            requirements.BooleanRequirement(
-                name="history",
-                description="Also recover commands from Claude's memory (tool_use records, spawn strings of exited shells)",
-                default=True,
-                optional=True,
-            ),
-        ]
+        return (
+            _common_requirements()
+            + _physical_requirements("shell tool calls and spawn strings")
+            + [
+                requirements.BooleanRequirement(
+                    name="history",
+                    description="Also recover commands from Claude's memory (tool calls, spawn strings of exited shells)",
+                    default=True,
+                    optional=True,
+                ),
+            ]
+        )
 
     def _generator(self):
         kernel = self.config["kernel"]
@@ -597,8 +734,26 @@ class Commands(interfaces.plugins.PluginInterface):
                 self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
             )
         }
+        _no_claude_warning(bool(claude))
         red = core.Redactor()
-        seen_cmds = set()
+        seen_ids, seen_cmds = set(), set()
+        na, nap = renderers.NotAvailableValue(), renderers.NotApplicableValue()
+
+        def row(source, pid, ppid, chain, comm, cwd, cmd, session, tid, when, where):
+            return 0, (
+                source,
+                pid if pid is not None else nap,
+                ppid if ppid is not None else nap,
+                chain,
+                comm,
+                cwd or na,
+                red.redact(cmd),
+                session or na,
+                tid or nap,
+                when or na,
+                where,
+            )
+
         # 1. live descendants of Claude (the Bash tool's shells and what they run)
         for task, chain in descendants(self.context, kernel, claude.keys()):
             comm = utility.array_to_string(task.comm)
@@ -608,133 +763,76 @@ class Commands(interfaces.plugins.PluginInterface):
             cmd = parsed["command"] if parsed else " ".join(argv)
             if parsed:
                 seen_cmds.add(parsed["command"])
-            yield 0, (
+            yield row(
                 "live:bash-tool" if parsed else "live:child",
                 int(task.pid),
                 int(task.get_parent_pid()),
                 "->".join(str(p) for p in chain),
                 comm,
-                task_cwd(task) or renderers.NotAvailableValue(),
-                red.redact(cmd),
-                env.get("CLAUDE_CODE_SESSION_ID", "") or renderers.NotAvailableValue(),
-                renderers.NotApplicableValue(),
+                task_cwd(task),
+                cmd,
+                env.get("CLAUDE_CODE_SESSION_ID", ""),
+                None,
+                task_start_utc(self.context, kernel, task),
                 (parsed or {}).get("cwd_file", "") or ("CLAUDECODE=1" if env.get("CLAUDECODE") else ""),
             )
-        if not self.config.get("history", True):
-            return
-        # 2. Claude's own memory: transcript tool_use records and spawn strings of exited shells
-        seen_ids = set()
-        for pid, (task, _exe) in claude.items():
-            layer_name = task.add_process_layer()
-            if not layer_name:
-                continue
-            sections = safe_sections(task)
-            for h in extract_from_layer(self.context, layer_name, sections):
-                if not h.complete or not h.obj:
+
+        def from_layer(layer_name, sections, kind, pid, where_fmt):
+            for h, u in tool_uses_in_layer(self.context, layer_name, sections, self._progress_callback):
+                key = u["id"] or u["command"]
+                if key in seen_ids:
                     continue
-                msg = h.obj.get("message") or {}
-                content = msg.get("content") if isinstance(msg, dict) else None
-                for item in content or []:
-                    if (
-                        isinstance(item, dict)
-                        and item.get("type") == "tool_use"
-                        and item.get("name") == "Bash"
-                    ):
-                        tid = item.get("id")
-                        if tid in seen_ids:
-                            continue
-                        seen_ids.add(tid)
-                        command = (item.get("input") or {}).get("command", "")
-                        yield 0, (
-                            "memory:tool_use",
-                            renderers.NotApplicableValue(),
-                            pid,
-                            str(pid),
-                            "Bash",
-                            h.obj.get("cwd") or renderers.NotAvailableValue(),
-                            red.redact(str(command)),
-                            str(h.obj.get("sessionId", "")),
-                            str(tid),
-                            str(h.obj.get("timestamp", "")),
-                        )
-            read = layer_reader(self.context, layer_name)
-            for off in self.context.layers[layer_name].scan(
-                context=self.context, scanner=scanners.BytesScanner(b"eval '"), sections=sections
-            ):
-                for _rel, parsed in core.find_bash_wrappers(read(off - 4096, 4096 + 65536)):
-                    if parsed["command"] in seen_cmds:
-                        continue
-                    seen_cmds.add(parsed["command"])
-                    yield 0, (
-                        "memory:spawn-argv",
-                        renderers.NotApplicableValue(),
-                        pid,
-                        str(pid),
-                        "bash",
-                        renderers.NotAvailableValue(),
-                        red.redact(parsed["command"]),
-                        renderers.NotAvailableValue(),
-                        renderers.NotApplicableValue(),
-                        f"{parsed['cwd_file']} @va {off:#x}",
-                    )
-
-        if self.config.get("physical"):
-            yield from self._physical_commands(kernel, red, seen_ids, seen_cmds)
-
-    def _physical_commands(self, kernel, red, seen_ids, seen_cmds):
-        """Bash tool_use records and Bash-tool spawn strings anywhere in physical memory."""
-        vmlinux = self.context.modules[kernel]
-        phys = self.context.layers[vmlinux.layer_name].config["memory_layer"]
-        layer = self.context.layers[phys]
-        sections = [(layer.minimum_address, layer.maximum_address - layer.minimum_address)]
-        for h in extract_from_layer(self.context, phys, sections, self._progress_callback):
-            if not h.complete or not h.obj:
-                continue
-            msg = h.obj.get("message") or {}
-            content = msg.get("content") if isinstance(msg, dict) else None
-            for item in content or []:
-                if isinstance(item, dict) and item.get("type") == "tool_use" and item.get("name") == "Bash":
-                    tid = item.get("id")
-                    if tid in seen_ids:
-                        continue
-                    seen_ids.add(tid)
-                    command = str((item.get("input") or {}).get("command", ""))
-                    seen_cmds.add(command)
-                    yield 0, (
-                        "physical:tool_use",
-                        renderers.NotApplicableValue(),
-                        renderers.NotApplicableValue(),
-                        "-",
-                        "Bash",
-                        h.obj.get("cwd") or renderers.NotAvailableValue(),
-                        red.redact(command),
-                        str(h.obj.get("sessionId", "")),
-                        str(tid),
-                        f"{h.obj.get('timestamp', '')} @pa {h.offset:#x}",
-                    )
-        read = layer_reader(self.context, phys)
-        for off in layer.scan(
-            context=self.context,
-            scanner=scanners.BytesScanner(b"eval '"),
-            sections=sections,
-            progress_callback=self._progress_callback,
-        ):
-            for _rel, parsed in core.find_bash_wrappers(read(off - 4096, 4096 + 65536)):
+                seen_ids.add(key)
+                seen_cmds.add(u["command"])
+                yield row(
+                    f"{kind}:tool_use",
+                    None,
+                    pid,
+                    str(pid) if pid else "-",
+                    u["tool"],
+                    u.get("cwd") or u.get("project"),
+                    u["command"],
+                    u.get("session"),
+                    u["id"],
+                    u.get("when"),
+                    where_fmt(h.offset),
+                )
+            for off, parsed in wrappers_in_layer(self.context, layer_name, sections, self._progress_callback):
                 if parsed["command"] in seen_cmds:
                     continue
                 seen_cmds.add(parsed["command"])
-                yield 0, (
-                    "physical:spawn-argv",
-                    renderers.NotApplicableValue(),
-                    renderers.NotApplicableValue(),
-                    "-",
+                yield row(
+                    f"{kind}:spawn-argv",
+                    None,
+                    pid,
+                    str(pid) if pid else "-",
                     "bash",
-                    renderers.NotAvailableValue(),
-                    red.redact(parsed["command"]),
-                    renderers.NotAvailableValue(),
-                    renderers.NotApplicableValue(),
-                    f"{parsed['cwd_file']} @pa {off:#x}",
+                    "",
+                    parsed["command"],
+                    "",
+                    None,
+                    "",
+                    f"{parsed['cwd_file']} " + where_fmt(off),
                 )
+
+        if self.config.get("history", True):
+            # 2. Claude's own memory: tool calls and spawn strings of shells that already exited
+            for pid, (task, _exe) in claude.items():
+                layer_name = task.add_process_layer()
+                if layer_name:
+                    yield from from_layer(
+                        layer_name, safe_sections(task), "memory", pid, lambda o, p=pid: f"pid {p} va {o:#x}"
+                    )
+        if self.config.get("physical"):
+            phys, sections = phys_layer(self.context, kernel)
+            owners = PhysOwners(self.context, kernel) if self.config.get("owners") else None
+            yield from from_layer(
+                phys,
+                sections,
+                "physical",
+                None,
+                lambda o: f"phys {o:#x}" + (f" ({owners.label(o)})" if owners else ""),
+            )
 
     def run(self):
         return renderers.TreeGrid(
@@ -748,7 +846,8 @@ class Commands(interfaces.plugins.PluginInterface):
                 ("Command(redacted)", str),
                 ("SessionID", str),
                 ("ToolUseID", str),
-                ("Extra", str),
+                ("When", str),
+                ("Where", str),
             ],
             self._generator(),
         )
@@ -760,59 +859,60 @@ class Commands(interfaces.plugins.PluginInterface):
 
 
 class Transcript(interfaces.plugins.PluginInterface):
-    """Transcript records recovered from memory, ordered by the parentUuid chain."""
+    """Transcript records recovered from memory, ordered by the parentUuid chain.
+
+    Copies of one record are merged only when identical. Different copies with the same uuid (a forged,
+    spliced or edited record) are shown as a conflict: the best-sourced copy first, then each variant."""
 
     _required_framework_version = (2, 13, 0)
-    _version = (1, 0, 0)
+    _version = (2, 0, 0)
 
     @classmethod
     def get_requirements(cls):
-        return _common_requirements() + [
-            requirements.VersionRequirement(name="pagecache", component=pagecache.Files, version=(1, 0, 0)),
-            requirements.BooleanRequirement(
-                name="physical",
-                description="Scan all of physical memory (finds freed pages)",
-                default=False,
-                optional=True,
-            ),
-            requirements.BooleanRequirement(
-                name="pagecache",
-                description="Scan cached pages of ~/.claude files",
-                default=False,
-                optional=True,
-            ),
-            requirements.StringRequirement(
-                name="dump-dir", description="Write JSONL + manifest here", optional=True, default=None
-            ),
-        ]
+        return (
+            _common_requirements()
+            + _physical_requirements("transcript records")
+            + [
+                requirements.VersionRequirement(name="pagecache", component=pagecache.Files, version=(1, 0, 0)),
+                requirements.BooleanRequirement(
+                    name="pagecache",
+                    description="Scan cached pages of Claude Code's files (~/.claude, /tmp/claude-*)",
+                    default=False,
+                    optional=True,
+                ),
+                requirements.StringRequirement(
+                    name="dump-dir", description="Write JSONL + manifest here", optional=True, default=None
+                ),
+            ]
+        )
 
     # -- sources -------------------------------------------------------------------------------
 
     def _process_hits(self, kernel) -> Iterator[Tuple[core.Hit, str]]:
+        found = False
         for task, _comm, _exe, _argv in iter_claude_tasks(
             self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
         ):
+            found = True
             layer_name = task.add_process_layer()
             if not layer_name:
                 continue
-            for h in extract_from_layer(
-                self.context, layer_name, safe_sections(task), self._progress_callback
-            ):
+            for h in extract_from_layer(self.context, layer_name, safe_sections(task), self._progress_callback):
                 yield h, f"pid {int(task.pid)} va {h.offset:#x}"
+        _no_claude_warning(found)
 
     def _physical_hits(self, kernel) -> Iterator[Tuple[core.Hit, str]]:
-        vmlinux = self.context.modules[kernel]
-        phys = self.context.layers[vmlinux.layer_name].config["memory_layer"]
-        layer = self.context.layers[phys]
-        sections = [(layer.minimum_address, layer.maximum_address - layer.minimum_address)]
+        phys, sections = phys_layer(self.context, kernel)
+        owners = PhysOwners(self.context, kernel) if self.config.get("owners") else None
         for h in extract_from_layer(self.context, phys, sections, self._progress_callback):
-            yield h, f"phys {h.offset:#x}"
+            yield h, f"phys {h.offset:#x}" + (f" ({owners.label(h.offset)})" if owners else "")
 
     def _pagecache_hits(self, kernel) -> Iterator[Tuple[core.Hit, str]]:
         psz = self.context.layers[self.context.modules[kernel].layer_name].page_size
         for ino in safe_inodes(self.context, kernel):
             path = ino.path or ""
-            if "/.claude" not in path:
+            kind = core.artifact_kind(path)
+            if kind is None or kind in core.SECRET_FILE_KINDS:
                 continue
             got = read_cached_file(self.context, kernel, ino.inode)
             if not got:
@@ -846,33 +946,48 @@ class Transcript(interfaces.plugins.PluginInterface):
         if self.config.get("dump-dir"):
             self._write_dump(timeline, hits_for_dump, red)
         for depth, r, parent_missing in timeline:
-            yield depth, (
-                r.timestamp or renderers.NotAvailableValue(),
-                r.rtype or renderers.NotAvailableValue(),
-                r.uuid or renderers.NotAvailableValue(),
-                r.parent or renderers.NotAvailableValue(),
-                ",".join(r.tools) or "",
-                r.summary,
-                "complete" if r.complete else "fragment",
-                "yes" if parent_missing else "no",
-                len(r.sources),
-                r.sources[0],
-            )
+            yield depth, self._row(r, parent_missing, "yes" if r.conflict else "no")
+            for v in r.variants:
+                yield depth, self._row(v, parent_missing, f"variant of {r.uuid}")
+
+    @staticmethod
+    def _row(r: core.Record, parent_missing: bool, conflict: str):
+        na = renderers.NotAvailableValue()
+        return (
+            r.timestamp or na,
+            r.rtype or na,
+            r.uuid or na,
+            r.parent or na,
+            r.session or na,
+            ",".join(r.tools) or "",
+            r.summary,
+            "complete" if r.complete else "fragment",
+            r.integrity,
+            conflict,
+            "yes" if parent_missing else "no",
+            len(r.sources),
+            r.sources[0],
+        )
 
     def _write_dump(self, timeline, hits, red: core.Redactor) -> None:
         """JSONL (redacted, chain order) + manifest with every source offset and SHA-256."""
         lines = []
         for _d, r, _pm in timeline:
-            if r.complete and r.raw is not None:
-                lines.append(json.dumps(r.raw, ensure_ascii=False, separators=(",", ":")))
-            else:
-                lines.append(
-                    json.dumps({"_fragment": True, "text": r.text, "uuid": r.uuid}, ensure_ascii=False)
-                )
+            for v, of in [(r, None)] + [(x, r.uuid) for x in r.variants]:
+                if v.complete and v.raw is not None:
+                    obj = dict(v.raw)
+                else:
+                    obj = {"_fragment": True, "text": v.text, "uuid": v.uuid}
+                if of or r.variants:
+                    obj["_conflict"] = {"variant_of": of} if of else {"variants": len(r.variants)}
+                if v.integrity != "ok":
+                    obj["_integrity"] = v.integrity
+                obj["_sources"] = v.sources
+                lines.append(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
         body = ("\n".join(lines) + "\n").encode("utf-8")
         out = os.path.abspath(self.config["dump-dir"])
         os.makedirs(out, mode=0o700, exist_ok=True)
-        self._write_private(os.path.join(out, "transcript.redacted.jsonl"), body)
+        write_private(os.path.join(out, "transcript.redacted.jsonl"), body)
         manifest = {
             "plugin": "linux.claudecode.Transcript",
             "version": ".".join(map(str, self._version)),
@@ -894,14 +1009,7 @@ class Transcript(interfaces.plugins.PluginInterface):
             ],
             "secrets_redacted": {k: n for k, (n, _h) in red.counts().items()},
         }
-        self._write_private(os.path.join(out, "manifest.json"), json.dumps(manifest, indent=1).encode())
-
-    @staticmethod
-    def _write_private(path: str, data: bytes) -> None:
-        """Write ``data`` to ``path`` with mode 0600 (the only files this plugin writes)."""
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
+        write_private(os.path.join(out, "manifest.json"), json.dumps(manifest, indent=1).encode())
 
     def run(self):
         return renderers.TreeGrid(
@@ -910,9 +1018,12 @@ class Transcript(interfaces.plugins.PluginInterface):
                 ("Type", str),
                 ("UUID", str),
                 ("ParentUUID", str),
+                ("SessionID", str),
                 ("Tools", str),
                 ("Summary(redacted)", str),
                 ("State", str),
+                ("Integrity", str),
+                ("Conflict", str),
                 ("ParentMissing", str),
                 ("Copies", int),
                 ("FirstSource", str),
@@ -921,7 +1032,11 @@ class Transcript(interfaces.plugins.PluginInterface):
         )
 
 
-__all__ = ["Sessions", "Commands", "Transcript", "Screen", "constants", "format_hints"]
+def write_private(path: str, data: bytes) -> None:
+    """Write ``data`` to ``path`` with mode 0600 (the only files these plugins write)."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
 
 
 # --------------------------------------------------------------------------------------------
@@ -932,85 +1047,133 @@ __all__ = ["Sessions", "Commands", "Transcript", "Screen", "constants", "format_
 class Screen(interfaces.plugins.PluginInterface):
     """Conversation text as rendered by Claude Code's terminal UI, recovered from its heap.
 
-    Lines come from ANSI-escaped render/write buffers (Ink frames). They are screen-derived: no uuids,
-    no timestamps, no ordering guarantee and wrapped as displayed - lower fidelity than Transcript, but
-    they survive a purge while the process lives. Redacted like all other output."""
+    Lines come from ANSI-escaped render/write buffers. They are screen-derived: no uuids, no timestamps,
+    no ordering guarantee and wrapped as displayed. They survive a purge while the process lives;
+    ``--physical`` also searches freed pages (lines then have no owner and may come from any terminal)."""
 
     _required_framework_version = (2, 13, 0)
-    _version = (1, 0, 0)
+    _version = (2, 0, 0)
 
     @classmethod
     def get_requirements(cls):
-        return _common_requirements() + [
-            requirements.IntRequirement(
-                name="min-copies", description="Only lines seen at least this often", default=1, optional=True
-            ),
-        ]
+        return (
+            _common_requirements()
+            + _physical_requirements("terminal render buffers")
+            + [
+                requirements.BooleanRequirement(
+                    name="all-buffers",
+                    description="With --physical: keep render buffers without Claude Code's UI signs (very noisy)",
+                    default=False,
+                    optional=True,
+                ),
+                requirements.IntRequirement(
+                    name="min-copies", description="Only lines seen in at least this many buffers", default=1, optional=True
+                ),
+            ]
+        )
+
+    def _scan(self, layer_name, sections, counts, first, claude_only=False):
+        read = layer_reader(self.context, layer_name)
+        seen_runs = set()
+        for off in self.context.layers[layer_name].scan(
+            context=self.context,
+            scanner=scanners.BytesScanner(b"\x1b["),
+            sections=sections,
+            progress_callback=self._progress_callback,
+        ):
+            base = max(0, off - 4096)
+            buf = read(base, 8192)
+            start, lines = core.screen_run(buf, off - base)
+            run = base + start
+            if run in seen_runs:
+                continue
+            seen_runs.add(run)
+            if claude_only and not core.looks_like_claude_screen(core.run_bytes(buf, off - base)):
+                continue
+            for line in set(lines):
+                counts[line] = counts.get(line, 0) + 1
+                first.setdefault(line, run)
 
     def _generator(self):
         kernel = self.config["kernel"]
         red = core.Redactor()
+        minc = self.config.get("min-copies", 1)
+        found = False
         for task, _c, _e, _a in iter_claude_tasks(
             self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
         ):
+            found = True
             layer_name = task.add_process_layer()
             if not layer_name:
                 continue
-            read = layer_reader(self.context, layer_name)
             counts: Dict[str, int] = {}
             first: Dict[str, int] = {}
-            for off in self.context.layers[layer_name].scan(
-                context=self.context,
-                scanner=scanners.BytesScanner(b"\x1b["),
-                sections=safe_sections(task),
-                progress_callback=self._progress_callback,
-            ):
-                buf = read(off - 4096, 8192)
-                for line in core.screen_lines(buf, min(off, 4096)):
-                    counts[line] = counts.get(line, 0) + 1
-                    first.setdefault(line, off)
+            self._scan(layer_name, anon_sections(task), counts, first)
             for line, n in sorted(counts.items(), key=lambda kv: first[kv[0]]):
-                if n < self.config.get("min-copies", 1):
-                    continue
-                yield 0, (int(task.pid), n, format_hints.Hex(first[line]), red.redact(line))
+                if n >= minc:
+                    yield 0, (int(task.pid), f"pid {int(task.pid)}", n, format_hints.Hex(first[line]), red.redact(line))
+        _no_claude_warning(found)
+        if self.config.get("physical"):
+            phys, sections = phys_layer(self.context, kernel)
+            owners = PhysOwners(self.context, kernel) if self.config.get("owners") else None
+            counts, first = {}, {}
+            self._scan(phys, sections, counts, first, claude_only=not self.config.get("all-buffers"))
+            for line, n in sorted(counts.items(), key=lambda kv: first[kv[0]]):
+                if n >= minc:
+                    src = "phys" + (f" ({owners.label(first[line])})" if owners else "")
+                    yield 0, (renderers.NotApplicableValue(), src, n, format_hints.Hex(first[line]), red.redact(line))
 
     def run(self):
         return renderers.TreeGrid(
-            [("PID", int), ("Copies", int), ("FirstVA", format_hints.Hex), ("Line(redacted)", str)],
+            [
+                ("PID", int),
+                ("Source", str),
+                ("Copies", int),
+                ("FirstAddress", format_hints.Hex),
+                ("Line(redacted)", str),
+            ],
             self._generator(),
         )
 
 
-class Prompts(interfaces.plugins.PluginInterface):
-    """What the user asked and what the agent answered or ran, from conversation messages in memory.
+# --------------------------------------------------------------------------------------------
+# Prompts
+# --------------------------------------------------------------------------------------------
 
-    Claude Code keeps the API conversation as role-tagged message objects (``{"role":"user",...}``)
-    and prompt-history entries (``{"display":...}``) in its heap. These are found by anchor scan,
-    extracted as balanced JSON and listed per unique text with role, source and copy count. Order is
-    the position in the longest recovered ``messages`` array (``-`` if unknown). Injected context
-    (system reminders) is skipped; text is redacted."""
+
+class Prompts(interfaces.plugins.PluginInterface):
+    """What the user asked and what the agent answered, wrote or ran, from conversation data in memory.
+
+    Sources: prompt-history entries (``{"display":...}``, with the time each prompt was typed and the
+    session and project it belonged to), the API conversation (role-tagged message objects) and
+    ``lastPrompt`` values. One row per unique text. ``Typed=yes`` only for text the person typed (history
+    entries, ``!`` shell escapes, slash commands, and API user text identical to a history entry). Text that
+    Claude Code injects itself (system reminders, suggestion-mode and title-generation prompts, task
+    notifications) is hidden unless ``--injected``."""
 
     _required_framework_version = (2, 13, 0)
-    _version = (1, 0, 0)
+    _version = (2, 0, 0)
 
     @classmethod
     def get_requirements(cls):
-        return _common_requirements() + [
-            requirements.BooleanRequirement(
-                name="physical",
-                description="Also scan all physical memory (freed pages)",
-                default=False,
-                optional=True,
-            ),
-        ]
+        return (
+            _common_requirements()
+            + _physical_requirements("conversation messages and prompt history")
+            + [
+                requirements.BooleanRequirement(
+                    name="injected",
+                    description="Also list text Claude Code injects itself (role system, kind injected)",
+                    default=False,
+                    optional=True,
+                ),
+            ]
+        )
 
-    def _collect(self, layer_name, sections, source, agg):
+    def _collect(self, layer_name, sections, source_fmt, agg):
         read = layer_reader(self.context, layer_name)
         covered: Dict[str, int] = {}
         for off, a, enc in sorted(
-            scan_layer_anchors(
-                self.context, layer_name, sections, self._progress_callback, core.PROMPT_ANCHORS
-            )
+            scan_layer_anchors(self.context, layer_name, sections, self._progress_callback, core.PROMPT_ANCHORS)
         ):
             if off < covered.get(enc, -1):
                 continue
@@ -1020,63 +1183,183 @@ class Prompts(interfaces.plugins.PluginInterface):
             covered[enc] = max(covered.get(enc, -1), h.end)
             if core.embedded_in_source(read(h.offset - 2, 2), enc):
                 continue  # an example string inside Claude's own JavaScript, not conversation data
-            for order, role, kind, text, when in core.messages_from_obj(h.obj):
-                k = (role, kind, text)
+            src = source_fmt(h.offset)
+            for m in core.messages_from_obj(h.obj):
+                k = (m.role, m.kind, m.text)
                 e = agg.setdefault(
-                    k, {"order": order, "copies": 0, "first": (source, h.offset), "src": set(), "when": ""}
+                    k,
+                    {"order": m.order, "copies": 0, "first": h.offset, "src": [], "when": "", "sess": "", "proj": ""},
                 )
-                e["when"] = e["when"] or when
+                e["when"] = e["when"] or m.when
+                e["sess"] = e["sess"] or m.session
+                e["proj"] = e["proj"] or m.project
                 e["copies"] += 1
-                e["src"].add(source)
-                if order >= 0 and (e["order"] < 0 or order > e["order"]):
-                    e["order"] = order
+                if src not in e["src"]:
+                    e["src"].append(src)
+                if m.order >= 0 and (e["order"] < 0 or m.order > e["order"]):
+                    e["order"] = m.order
 
     def _generator(self):
         kernel = self.config["kernel"]
         red = core.Redactor()
         agg: Dict[Tuple[str, str, str], dict] = {}
+        found = False
         for task, _c, _e, _a in iter_claude_tasks(
             self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
         ):
+            found = True
             layer_name = task.add_process_layer()
             if layer_name:
-                self._collect(layer_name, safe_sections(task), f"pid {int(task.pid)}", agg)
+                self._collect(layer_name, safe_sections(task), lambda o, p=int(task.pid): f"pid {p}", agg)
+        _no_claude_warning(found)
         if self.config.get("physical"):
-            vmlinux = self.context.modules[kernel]
-            phys = self.context.layers[vmlinux.layer_name].config["memory_layer"]
-            layer = self.context.layers[phys]
-            self._collect(
-                phys, [(layer.minimum_address, layer.maximum_address - layer.minimum_address)], "phys", agg
-            )
-        big = 1 << 30
-        for (role, kind, text), e in sorted(
-            agg.items(),
-            key=lambda kv: (
-                kv[1]["order"] if kv[1]["order"] >= 0 else big,
-                kv[1]["when"] or "~",
-                kv[1]["first"][1],
-            ),
-        ):
+            phys, sections = phys_layer(self.context, kernel)
+            owners = PhysOwners(self.context, kernel) if self.config.get("owners") else None
+            self._collect(phys, sections, lambda o: "phys" + (f" ({owners.label(o)})" if owners else ""), agg)
+        typed_texts = {text for (role, kind, text) in agg if kind == "history"}
+        rows = []
+        for (role, kind, text), e in agg.items():
+            if kind == "injected" and not self.config.get("injected"):
+                continue
+            typed = kind in core.TYPED_KINDS or (role == "user" and kind == "text" and text in typed_texts)
+            rows.append((role, kind, text, e, typed))
+        big = 1 << 62
+
+        def sort_key(r):
+            e = r[3]
+            return (0 if e["when"] else 1, e["when"], e["order"] if e["order"] >= 0 else big, e["first"])
+
+        na = renderers.NotAvailableValue()
+        for role, kind, text, e, typed in sorted(rows, key=sort_key):
             yield 0, (
-                str(e["order"]) if e["order"] >= 0 else "-",
-                e["when"] or "-",
+                e["when"] or na,
                 role,
                 kind,
+                "yes" if typed else "no",
+                e["sess"] or na,
+                e["proj"] or na,
+                str(e["order"]) if e["order"] >= 0 else "-",
                 e["copies"],
-                ",".join(sorted(e["src"])),
-                red.redact(text).replace("\n", " / ")[:2000],
+                ",".join(e["src"][:4]) + (f",+{len(e['src']) - 4}" if len(e["src"]) > 4 else ""),
+                red.redact(text).replace("\n", " / ")[:4000],
             )
 
     def run(self):
         return renderers.TreeGrid(
             [
-                ("Order", str),
                 ("When", str),
                 ("Role", str),
                 ("Kind", str),
+                ("Typed", str),
+                ("SessionID", str),
+                ("Project", str),
+                ("MsgIndex", str),
                 ("Copies", int),
                 ("Sources", str),
                 ("Text(redacted)", str),
             ],
             self._generator(),
         )
+
+
+# --------------------------------------------------------------------------------------------
+# Files
+# --------------------------------------------------------------------------------------------
+
+
+class Files(interfaces.plugins.PluginInterface):
+    """Claude Code files still known to the kernel (page cache / dentry cache), including the ones that
+    survive ``claude purge``: purge tombstones, session-env directories, the session registry, shell
+    snapshots, Bash tool output files under /tmp/claude-<uid>/ and the per-command cwd files. Proves a
+    session existed (and often which one) after the transcript is gone. Small text files get a redacted
+    preview; credentials are never read."""
+
+    _required_framework_version = (2, 13, 0)
+    _version = (1, 0, 0)
+
+    @classmethod
+    def get_requirements(cls):
+        return [
+            requirements.ModuleRequirement(
+                name="kernel", description="Linux kernel", architectures=["Intel32", "Intel64"]
+            ),
+            requirements.VersionRequirement(name="pagecache", component=pagecache.Files, version=(1, 0, 0)),
+            requirements.IntRequirement(
+                name="preview", description="Characters of redacted preview per file (0 = none)", default=300, optional=True
+            ),
+            requirements.StringRequirement(
+                name="dump-dir", description="Write redacted copies of cached artifact files here", optional=True, default=None
+            ),
+            requirements.BooleanRequirement(
+                name="all",
+                description="Also list installed plugins, skills and caches under ~/.claude (hidden by default)",
+                default=False,
+                optional=True,
+            ),
+        ]
+
+    def _generator(self):
+        kernel = self.config["kernel"]
+        red = core.Redactor()
+        nprev = self.config.get("preview", 300)
+        dump = self.config.get("dump-dir")
+        if dump:
+            os.makedirs(os.path.abspath(dump), mode=0o700, exist_ok=True)
+        na = renderers.NotAvailableValue()
+        seen = set()
+        for ino in safe_inodes(self.context, kernel):
+            path = ino.path or ""
+            kind = core.artifact_kind(path)
+            if kind is None or path in seen:
+                continue
+            if kind in core.NOISE_FILE_KINDS and not self.config.get("all"):
+                continue
+            seen.add(path)
+            inode = ino.inode
+            try:
+                size = int(inode.i_size)
+                is_reg = bool(inode.is_reg)
+            except exceptions.InvalidAddressException:
+                size, is_reg = -1, False
+            try:
+                mtime = str(inode.get_modification_time())
+            except Exception:  # field names differ between kernels
+                mtime = ""
+            preview, cached = "", 0
+            if is_reg and kind not in core.SECRET_FILE_KINDS:
+                got = read_cached_file(self.context, kernel, inode)
+                if got:
+                    data, pas = got
+                    cached = len(pas)
+                    text = red.redact(data.rstrip(b"\x00").decode("utf-8", "replace"))
+                    if nprev:
+                        preview = " ".join(text[:nprev].split())
+                    if dump:
+                        name = re.sub(r"[^A-Za-z0-9._-]+", "_", path.strip("/"))[-200:]
+                        write_private(os.path.join(os.path.abspath(dump), name + ".redacted"), text.encode("utf-8"))
+            yield 0, (
+                kind,
+                path,
+                core.session_from_path(path) or na,
+                size,
+                cached,
+                mtime or na,
+                preview or ("(credentials: not read)" if kind in core.SECRET_FILE_KINDS else ""),
+            )
+
+    def run(self):
+        return renderers.TreeGrid(
+            [
+                ("Kind", str),
+                ("Path", str),
+                ("Session", str),
+                ("Size", int),
+                ("CachedPages", int),
+                ("Modified", str),
+                ("Preview(redacted)", str),
+            ],
+            self._generator(),
+        )
+
+
+__all__ = ["Sessions", "Commands", "Transcript", "Screen", "Prompts", "Files", "constants", "format_hints"]

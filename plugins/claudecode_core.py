@@ -604,7 +604,7 @@ def source_rank(source: str) -> int:
     a Claude process's own memory, then the page cache of Claude's files, then raw physical memory."""
     if source.startswith("pid "):
         return 0
-    if source.startswith("pagecache"):
+    if source.startswith(("pagecache", "filecache")):
         return 1
     return 2
 
@@ -612,9 +612,9 @@ def source_rank(source: str) -> int:
 def record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
     """Build a redacted :class:`Record` from an extraction hit.
 
-    ``source`` should start with ``pid <n>``, ``pagecache`` or ``phys`` (see :func:`source_rank`);
-    physical-memory copies that cross a page boundary get ``integrity="spans-pages"``."""
-    integ = "spans-pages" if source.startswith("phys") and crosses_page(h.offset, h.length) else "ok"
+    ``source`` should start with ``pid <n>``, ``pagecache``/``filecache`` or ``phys`` (see :func:`source_rank`);
+    physical-memory and raw-file copies that cross a page boundary get ``integrity="spans-pages"``."""
+    integ = "spans-pages" if source.startswith(("phys", "file")) and crosses_page(h.offset, h.length) else "ok"
     r = _record_from_hit(h, source, red)
     if r is not None and r.integrity == "ok":
         r.integrity = integ
@@ -959,6 +959,33 @@ def screen_run(buf: bytes, hit: int, min_len: int = 8, max_len: int = 400) -> Tu
     return start, out
 
 
+#: Byte strings typical of Claude Code's renderer: prompt and bullet glyphs, the tool-result elbow, the
+#: spinner star, the interrupt hint and 24-bit colour codes. A physical-memory render buffer without any
+#: of them most likely belongs to another terminal program. Measured on the PALL D3 image: keeps 46 of 54
+#: marker lines and drops 98% of other lines.
+CLAUDE_SCREEN_SIGNS = (
+    "\u276f".encode(),  # prompt arrow
+    "\u25cf".encode(),  # message bullet
+    "\u23bf".encode(),  # tool result elbow
+    "\u273b".encode(),  # spinner
+    b"esc to interrupt",
+    b"\x1b[38;2;",
+    b"\x1b[48;2;",
+)
+
+
+def run_bytes(buf: bytes, hit: int) -> bytes:
+    """The NUL-delimited run around ``hit``."""
+    start = buf.rfind(b"\x00", 0, hit) + 1
+    end = buf.find(b"\x00", hit)
+    return buf[start : end if end >= 0 else len(buf)]
+
+
+def looks_like_claude_screen(raw: bytes) -> bool:
+    """True if a render buffer carries at least one of :data:`CLAUDE_SCREEN_SIGNS`."""
+    return any(s in raw for s in CLAUDE_SCREEN_SIGNS)
+
+
 def screen_lines(buf: bytes, hit: int, min_len: int = 8, max_len: int = 400) -> List[str]:
     """Text lines of the NUL-delimited run around ``hit`` with ANSI stripped (see :func:`screen_run`)."""
     return screen_run(buf, hit, min_len, max_len)[1]
@@ -1154,12 +1181,15 @@ ARTIFACT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple(
         ("config-backup", r"[/\\]\.claude[/\\]backups[/\\]"),
         ("credentials", r"[/\\]\.claude[/\\]\.credentials\.json$"),
         ("config", r"[/\\]\.claude\.json$"),
+        ("claude-install", r"[/\\]\.claude[/\\](?:plugins|skills|cache|statsig|ide|local)(?:[/\\]|$)"),
         ("claude-other", r"[/\\]\.claude[/\\]"),
         ("bash-tool-output", r"[/\\]claude-\d+[/\\].+[/\\]tasks[/\\][^/\\]+\.output$"),
         ("bash-tool-cwd", r"[/\\]claude-[0-9a-f]{3,}-cwd$"),
         ("claude-tmp", r"[/\\](?:tmp|temp)[/\\]claude-"),
     )
 )
+#: Installed plugins, skills and caches: hundreds of files that say nothing about a session.
+NOISE_FILE_KINDS = ("claude-install",)
 #: Never read or preview these (they hold credentials).
 SECRET_FILE_KINDS = ("credentials",)
 
