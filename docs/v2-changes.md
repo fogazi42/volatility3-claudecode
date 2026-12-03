@@ -30,3 +30,38 @@ Not fixed (by design or not fixable from memory alone):
 * A planted record that has no real twin is not detected. Only conflicts are.
 * `phys` rows have no owner unless `--owners` finds one; even then it is the owner at imaging time.
 * Times are the guest clock.
+
+## Forgery re-test (v2, 2026-12-03)
+
+The red team's forging script was run again on a copy of the D3 image (7 planted items: a fake history
+line, a fake API message, two fake transcript records, a fake Bash spawn string, a substitute for a real
+prompt with the same uuid, and a foreign session in a `gnome-shell` page). v2 with `--physical --owners`:
+
+| Plant | v1 | v2 |
+|---|---|---|
+| Substitute for the real prompt (same uuid) | shown instead of the real one, no warning | `Conflict=yes`, real and fake both shown |
+| Fake records/messages in live pages (4) | shown as genuine | shown, owner `dbus-daemon`, `pipewire` or `gnome-shell`: not Claude |
+| Foreign session in a `gnome-shell` page | mixed into the timeline | shown with owner `gnome-shell` and its own session ID |
+| Fake history line in a free page | `kind=history` | `Typed=yes`, owner `unowned`: not detectable |
+
+So v2 flags 6 of 7 plants (conflict or foreign owner). A planted history line in freed memory remains
+indistinguishable from a real one.
+
+## Red team round 2 (attacking v2) and the fixes
+
+| Finding | Fix |
+|---|---|
+| A planted 20000-level nested object made Transcript and Prompts `--physical` crash (no output at all) | Parse errors and objects nested deeper than 64 levels are skipped; one bad hit never stops a scan |
+| A forged complete record absorbed a real *fragment* with the same uuid as a "supporting copy" | A fragment must agree with the complete record (type, parent, session, time, text) or it is shown as a conflicting variant. Damaged copies (spanning pages, tail only) that differ are labelled `damaged-copy`, not `yes`: on the real images 0 `yes`, 2 `damaged-copy`; on the forged image the substitution is still `yes` |
+| `Files --all --dump-dir` printed account and organization ids (in skill folder names and inside `~/.claude.json`, as dict keys and under other key names) | Ids are learned from `~/.claude.json` first and then redacted by value everywhere: paths, file names, dict keys, free text |
+| `DB_PASSWORD=`, `PGPASSWORD=`, `mysql -p`, `--password x`, `sshpass -p`, `curl -u u:p`, `scheme://u:p@host`, `sudo -kS`, `<<<` passwords, `?code=`, `refresh_token=` form bodies, PuTTY and bare OpenSSH key bodies were not redacted | Patterns added, each with a test |
+| A planted `<bash-input>` message showed `Typed=yes` | `Typed=yes` needs a prompt-history entry (or a message identical to one) |
+| The physical Screen filter keeps zsh prompts, `systemctl status` and any 24-bit colour output | Each line is labelled `phys strong` (Claude-only marks) or `phys weak`. A stricter filter would have kept only 7 of 46 real marker lines on D3 |
+| Records whose first half was overwritten were dropped although uuid, session and time survive | Kept as `Integrity=tail-only` (3 such records in D2 and in D3) |
+| Files did not list what Claude wrote in the project folder | `project-file` rows (Linux), found from Claude Code's encoded project folder names; `/`, `/tmp` and home folders are never treated as projects |
+| Mouse-report escape codes were left in Screen lines | Stripped |
+| A prompt-history entry starting with "Caveat:" or similar was hidden as injected | History entries are always typed text |
+
+Still possible, and documented: a program running as the same user can plant data inside Claude's own
+memory; it then looks like Claude's (`pid`, and `Typed=yes` for a history line). JSON written with spaces
+after `:` (not Claude Code's format), records over 2 MiB and an `eval "..."` wrapper are not recognised.

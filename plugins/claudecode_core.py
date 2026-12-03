@@ -31,7 +31,7 @@ import json
 import re
 from array import array
 from collections.abc import Iterable, Iterator, Sequence
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 Reader = Callable[[int, int], bytes]
 """``read(offset, length) -> bytes``; may return fewer bytes (or zero-filled) at the edges."""
@@ -106,7 +106,17 @@ IDENTITY_KEYS = (
     "userId",
     "organizationName",
     "displayName",
+    "orgUuid",
+    "org_uuid",
+    "account_uuid",
+    "organization_uuid",
+    "accountId",
+    "organizationId",
 )
+#: Identity values that are uuids: once seen, every later occurrence of the value is redacted, wherever it
+#: is (paths, file names, dict keys, ``acct:<uuid>`` strings).
+_ID_VALUE_KEYS = ("accountUuid", "organizationUuid", "userId", "orgUuid", "org_uuid", "account_uuid",
+                  "organization_uuid", "accountId", "organizationId")
 _Q = r'\\{0,3}"'  # a JSON quote, possibly escaped once or twice (JSON inside a JSON string)
 
 _SECRET_PATTERNS: List[Tuple[str, re.Pattern[str], int]] = [
@@ -143,12 +153,33 @@ _SECRET_PATTERNS: List[Tuple[str, re.Pattern[str], int]] = [
         re.compile(r"(?i)\b(?:echo|printf(?:\s+'[^']*')?)\s+(?:-[a-z]+\s+)?[\"']?([^\s\"'|]{3,})[\"']?\s*\|\s*sudo\s+-S"),
         1,
     ),
-    # key=value / key: value assignments in shell commands, configs and prose
+    ("sudo-password", re.compile(r"\bsudo\s+-[A-Za-z]*S\b[^\n]*?<<<\s*[\"']?([^\s\"']{3,})"), 1),
+    (
+        "putty-key",
+        re.compile(r"PuTTY-User-Key-File-\d+:[\s\S]*?(?:Private-MAC:\s*[0-9a-fA-F]+|$)"),
+        0,
+    ),
+    ("private-key-body", re.compile(r"b3BlbnNzaC1rZXktdjE[A-Za-z0-9+/=\s\\n]{40,}"), 0),
+    ("url-password", re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.\-]{1,20}://[^\s/:@'\"]{1,64}:([^\s/@'\"]{3,})@"), 1),
+    ("cli-password", re.compile(r"(?:^|\s)--(?:password|passwd|pass)(?:=|\s+)['\"]?([^\s'\"]{3,})"), 1),
+    ("cli-password", re.compile(r"\b(?:mysql|mariadb|mysqldump|mysqladmin)\b[^\n|;]*?\s-p([^\s'\"]{3,})"), 1),
+    ("cli-password", re.compile(r"\bsshpass\s+-p\s*['\"]?([^\s'\"]{3,})"), 1),
+    ("cli-password", re.compile(r"(?:^|\s)(?:-u|--user)\s+['\"]?[^\s:'\"]+:([^\s'\"]{3,})"), 1),
+    (
+        "form-secret",
+        re.compile(
+            r"(?:^|[?&\s\"'])(?:code|code_verifier|refresh_token|access_token|id_token|client_secret|password)"
+            r"=([^&\s'\"]{6,})"
+        ),
+        1,
+    ),
+    # key=value / key: value assignments in shell commands, configs and prose; also DB_PASSWORD=, PGPASSWORD=
     (
         "assigned-secret",
         re.compile(
-            r"(?i)\b(?:password|passwd|pwd|passphrase|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token)\b"
-            r"[\"']?\s*[=:]\s*[\"']?([^\s\"',;\\]{6,})"
+            r"(?i)(?<![A-Za-z0-9])[A-Za-z0-9_]*?"
+            r"(?:password|passwd|pwd|passphrase|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token)"
+            r"(?![A-Za-z0-9])[\"']?\s*[=:]\s*[\"']?([^\s\"',;\\]{6,})"
         ),
         1,
     ),
@@ -156,6 +187,12 @@ _SECRET_PATTERNS: List[Tuple[str, re.Pattern[str], int]] = [
 _ANT_KIND = re.compile(r"sk-ant-([A-Za-z0-9]{2,10})-([A-Za-z0-9_\-]+)")
 _IDENTITY_TEXT = re.compile(
     _Q + r"(" + "|".join(IDENTITY_KEYS) + r")" + _Q + r"\s*:\s*" + _Q + r"([^\"\\]{1,256})"
+)
+#: ``~/.claude/skills/synced/<organizationUuid>_<accountUuid>/`` (also plugins/synced): the account ids are
+#: in the folder name, which stays in the dentry cache even when ~/.claude.json is no longer cached.
+_SYNCED_IDS = re.compile(
+    r"[/\\]synced[/\\]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_"
+    r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?"
 )
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]{1,64}(?:@|%40)[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,24}")
 
@@ -175,6 +212,24 @@ class Redactor:
 
     redact_emails: bool = True
     inventory: Dict[str, Dict[str, int]] = dataclasses.field(default_factory=dict)
+    #: identity values (account/organization uuids) to redact wherever they occur; see :meth:`learn`
+    known: Dict[str, str] = dataclasses.field(default_factory=dict)
+
+    def learn(self, value: str, kind: str = "accountUuid") -> None:
+        """Redact ``value`` everywhere from now on (paths, file names, dict keys, free text). Plugins call
+        this with the account and organization ids they find before printing anything."""
+        if isinstance(value, str) and len(value) >= 8 and not value.startswith("[REDACTED:"):
+            self.known.setdefault(value, kind)
+
+    def learn_from_text(self, text: str) -> None:
+        """Learn every uuid-valued identity field in ``text`` (e.g. the content of ~/.claude.json)."""
+        for m in _IDENTITY_TEXT.finditer(text or ""):
+            if m.group(1) in _ID_VALUE_KEYS and _UUID_RE.fullmatch(m.group(2)):
+                self.learn(m.group(2), m.group(1))
+        for m in _SYNCED_IDS.finditer(text or ""):
+            self.learn(m.group(1), "organizationUuid")
+            if m.group(2):
+                self.learn(m.group(2), "accountUuid")
 
     def _note(self, kind: str, secret: str) -> str:
         h = hash12(secret)
@@ -196,7 +251,11 @@ class Redactor:
                 return m.group(0)
             return m.group(0)[: s - ms] + self._note("id-" + m.group(1), m.group(2)) + m.group(0)[e - ms :]
 
+        self.learn_from_text(text)
         text = _IDENTITY_TEXT.sub(_id, text)
+        for value, kind in self.known.items():
+            if value in text:
+                text = text.replace(value, self._note("id-" + kind, value))
         for kind, pat, grp in _SECRET_PATTERNS:
 
             def _sub(m: re.Match[str], kind: str = kind, grp: int = grp) -> str:
@@ -228,12 +287,16 @@ class Redactor:
         if isinstance(obj, dict):
             out = {}
             for k, v in obj.items():
+                if k in _ID_VALUE_KEYS and isinstance(v, str) and _UUID_RE.fullmatch(v):
+                    self.learn(v, k)
+            for k, v in obj.items():
+                k2 = self.redact(k) if isinstance(k, str) else k  # ids are also used as keys
                 if k in IDENTITY_KEYS and isinstance(v, str):
-                    out[k] = self._note("id-" + k, v)
+                    out[k2] = self._note("id-" + k, v)
                 elif k in SECRET_KEYS and k != "code" and isinstance(v, str) and len(v) >= 6:
-                    out[k] = self._note("json-secret", v)
+                    out[k2] = self._note("json-secret", v)
                 else:
-                    out[k] = self.redact_obj(v)
+                    out[k2] = self.redact_obj(v)
             return out
         return obj
 
@@ -304,9 +367,28 @@ def _decode(u: Sequence[int], s: int, e: int, enc: str) -> Optional[str]:
     try:
         if enc == "utf-8":
             return bytes(u[s:e]).decode("utf-8")
-        return array("H", u[s:e]).tobytes().decode("utf-16-le")
+        # JavaScript strings may hold unpaired surrogates; keep the record and mark them with U+FFFD.
+        return array("H", u[s:e]).tobytes().decode("utf-16-le", "replace")
     except (UnicodeDecodeError, ValueError):
         return None
+
+
+#: Deeper JSON than this is not Claude Code data (its records nest < 20 levels) and would exhaust the
+#: Python stack in later steps; such objects are skipped (a planted 20000-level object crashed v2.0).
+MAX_DEPTH = 64
+
+
+def _too_deep(obj, limit: int = MAX_DEPTH) -> bool:
+    stack = [(obj, 0)]
+    while stack:
+        o, d = stack.pop()
+        if d > limit:
+            return True
+        if isinstance(o, dict):
+            stack.extend((v, d + 1) for v in o.values() if isinstance(v, (dict, list)))
+        elif isinstance(o, list):
+            stack.extend((v, d + 1) for v in o if isinstance(v, (dict, list)))
+    return False
 
 
 def _is_record(obj) -> bool:
@@ -389,7 +471,7 @@ def fragment_fields(text: str) -> Dict[str, str]:
         else:
             try:
                 out[k] = json.loads(v)
-            except ValueError:
+            except (ValueError, RecursionError):
                 out[k] = v[1:-1]
     return out
 
@@ -458,9 +540,9 @@ def extract_at(
             continue
         try:
             obj = json.loads(txt)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
-        if not isinstance(obj, dict):
+        if not isinstance(obj, dict) or _too_deep(obj):
             continue
         if want_record and not _is_record(obj):
             if best is None:
@@ -535,11 +617,20 @@ class Record:
     #: "self-parent" (fragment whose uuid equals its parentUuid).
     integrity: str = "ok"
     #: Other, different complete copies with the same uuid (forged, spliced, or edited/resumed).
-    variants: List["Record"] = dataclasses.field(default_factory=list)
+    variants: List[Record] = dataclasses.field(default_factory=list)
 
     @property
     def conflict(self) -> bool:
         return bool(self.variants)
+
+    @property
+    def conflict_label(self) -> str:
+        """``no``; ``damaged-copy`` if only copies that span pages, start mid-record or point to themselves
+        differ (stitched or overwritten memory, expected in physical scans); ``yes`` if a clean copy
+        disagrees (two different records claim this uuid: possible forgery)."""
+        if not self.variants:
+            return "no"
+        return "yes" if any(v.integrity == "ok" for v in self.variants) else "damaged-copy"
 
     def key(self) -> str:
         if self.uuid:
@@ -615,7 +706,10 @@ def record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
     ``source`` should start with ``pid <n>``, ``pagecache``/``filecache`` or ``phys`` (see :func:`source_rank`);
     physical-memory and raw-file copies that cross a page boundary get ``integrity="spans-pages"``."""
     integ = "spans-pages" if source.startswith(("phys", "file")) and crosses_page(h.offset, h.length) else "ok"
-    r = _record_from_hit(h, source, red)
+    try:
+        r = _record_from_hit(h, source, red)
+    except (RecursionError, ValueError, TypeError, AttributeError):
+        return None  # malformed or hostile data must never stop the scan
     if r is not None and r.integrity == "ok":
         r.integrity = integ
     return r
@@ -657,14 +751,14 @@ def _record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
         )
     txt = fragment_head(red.redact(h.text))
     if not txt.startswith(FRAGMENT_STARTS):
-        return None  # not the start of a JSONL record (e.g. debug-log JSON, JS source in the binary)
+        return _tail_record(red.redact(h.text), source)  # maybe the end of a record whose start is lost
     f = fragment_fields(txt)
     if txt.startswith('{"type":"'):
         # Metadata lines start with "type"; JSON-schema and content-block objects do too.
         if f.get("type") in NON_RECORD_TYPES or not (
             isinstance(f.get("sessionId"), str) and _UUID_RE.fullmatch(f["sessionId"])
         ):
-            return None
+            return _tail_record(red.redact(h.text), source)  # a schema object, maybe followed by a record tail
     if not any(
         isinstance(f.get(k), str) and _UUID_RE.fullmatch(f[k]) for k in ("uuid", "sessionId", "parentUuid")
     ):
@@ -685,6 +779,47 @@ def _record_from_hit(h: Hit, source: str, red: Redactor) -> Optional[Record]:
         [source],
         text=txt,
         integrity=integ,
+    )
+
+
+#: The end of a transcript line: ``..."uuid":"<uuid>","timestamp":"<iso>"``. Every 2.1.33x record ends this
+#: way; its ``sessionId`` comes earlier in the same line (before the message body).
+_UUID_PAT = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_TAIL_END_RE = re.compile(r'"uuid":"(' + _UUID_PAT + r')","timestamp":"(\d{4}-\d\d-\d\dT[0-9:.]+Z)"')
+_SESSION_RE = re.compile(r'"sessionId":"(' + _UUID_PAT + r')"')
+
+
+def _tail_record(txt: str, source: str) -> Optional[Record]:
+    """A record whose beginning is lost (e.g. it started on a page that was reused) but whose end still
+    holds its uuid and timestamp, and its session id in the same record (before or after them, depending
+    on the record type). Only the first record in ``txt`` can be such a tail: any later one has a visible
+    start and is found on its own. Kept as a fragment with ``integrity="tail-only"``."""
+    start = txt.find(FRAGMENT_STARTS[0])
+    end = _TAIL_END_RE.search(txt, 0, start if start >= 0 else len(txt))
+    if end is None:
+        return None
+    nxt = txt.find(FRAGMENT_STARTS[0], end.end())
+    nxt = len(txt) if nxt < 0 else nxt
+    before = list(_SESSION_RE.finditer(txt, 0, end.start()))
+    sess = before[-1] if before else None
+    lo = sess.start() if sess else end.start()
+    if sess is None:
+        sess = _SESSION_RE.search(txt, end.end(), min(nxt, end.end() + 2000))
+        if sess is None:
+            return None
+    tail = txt[lo : max(end.end(), sess.end())]
+    return Record(
+        end.group(1),
+        None,
+        sess.group(1),
+        end.group(2),
+        None,
+        [],
+        summarize(tail[:400]),
+        False,
+        [source],
+        text=tail,
+        integrity="tail-only",
     )
 
 
@@ -743,11 +878,44 @@ def merge(records: Iterable[Record]) -> Dict[str, Record]:
                 best = c
         best.variants = [c for c in cands if c is not best]
         for f in frags:
+            if not fragment_agrees(f, best):
+                best.variants.append(dataclasses.replace(f, sources=list(f.sources), variants=[]))
+                continue
             for s in f.sources:
                 if s not in best.sources:
                     best.sources.append(s)
+        best.sources.sort(key=source_rank)  # stable: process copies first, then file cache, then physical
         out[k] = best
     return out
+
+
+def fragment_agrees(f: Record, full: Record) -> bool:
+    """True if fragment ``f`` can be a piece of complete record ``full``: every field the fragment has
+    (type, parent, session, timestamp) is equal, and its text occurs in the full record. A fragment that
+    disagrees is a different record reusing the uuid and is reported as a variant (conflict), never as a
+    supporting copy."""
+    if not full.complete or full.raw is None:
+        return True
+    for a, b in ((f.session, full.session), (f.timestamp, full.timestamp)):
+        if a and b and a != b:
+            return False
+    if f.parent and f.parent != full.parent:
+        return False
+    body = json.dumps(full.raw, ensure_ascii=False, separators=(",", ":"))
+    # A fragment's "type" may be a nested one (an attachment's, a content block's): it only has to occur
+    # somewhere in the full record.
+    if f.rtype and f'"type":"{f.rtype}"' not in body:
+        return False
+    probe = (f.text or "")[:160]
+    if f.integrity != "tail-only":
+        probe = probe[: max(0, len(probe) - 40)]  # the end of a fragment can be cut mid-field
+    return not probe or probe in body or _loose(probe) in _loose(body)
+
+
+def _loose(s: str) -> str:
+    """Text with JSON escapes and redaction tags normalised, for comparing a fragment with a record."""
+    s = re.sub(r"\[REDACTED:[^\]]*\]", "#", s)
+    return re.sub(r"\\.|[^A-Za-z0-9]", "", s)
 
 
 def build_timeline(records: Dict[str, Record]) -> List[Tuple[int, Record, bool]]:
@@ -929,7 +1097,7 @@ def _context(o: dict, ctx: Dict[str, str]) -> Dict[str, str]:
 # --------------------------------------------------------------------------------------------
 
 _ANSI = re.compile(
-    r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]"
+    r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]"
 )
 #: Cursor moves that stand for whitespace in a frame. Claude Code 2.1.335's renderer positions words
 #: with "cursor to column" (CSI n G) instead of writing spaces; without this, words glue together.
@@ -959,19 +1127,36 @@ def screen_run(buf: bytes, hit: int, min_len: int = 8, max_len: int = 400) -> Tu
     return start, out
 
 
-#: Byte strings typical of Claude Code's renderer: prompt and bullet glyphs, the tool-result elbow, the
-#: spinner star, the interrupt hint and 24-bit colour codes. A physical-memory render buffer without any
-#: of them most likely belongs to another terminal program. Measured on the PALL D3 image: keeps 46 of 54
-#: marker lines and drops 98% of other lines.
-CLAUDE_SCREEN_SIGNS = (
-    "\u276f".encode(),  # prompt arrow
-    "\u25cf".encode(),  # message bullet
+#: Marks of Claude Code's renderer in a render buffer. STRONG ones are specific to Claude Code (tool-result
+#: elbow, spinner star, interrupt hint, shortcut hint, its box frame). WEAK ones are common: the prompt
+#: arrow and bullet (zsh/starship prompts, ``systemctl status``) and 24-bit colour codes (bat, delta, vim).
+#: Measured on the PALL D3 image (physical memory, Claude exited): the weak+strong filter keeps 46 of 54
+#: marker lines and drops 98% of other lines; strong alone keeps only 7, because most of Claude Code's
+#: per-line writes carry nothing but colour codes. Physical Screen lines therefore carry their level.
+CLAUDE_SCREEN_STRONG = (
     "\u23bf".encode(),  # tool result elbow
     "\u273b".encode(),  # spinner
     b"esc to interrupt",
+    b"? for shortcuts",
+    "\u256d\u2500".encode(),  # box frame top
+    "\u2570\u2500".encode(),  # box frame bottom
+)
+CLAUDE_SCREEN_WEAK = (
+    "\u276f".encode(),  # prompt arrow
+    "\u25cf".encode(),  # message bullet
     b"\x1b[38;2;",
     b"\x1b[48;2;",
 )
+CLAUDE_SCREEN_SIGNS = CLAUDE_SCREEN_STRONG + CLAUDE_SCREEN_WEAK
+
+
+def screen_level(raw: bytes) -> Optional[str]:
+    """``"strong"``, ``"weak"`` or None: how much a render buffer looks like Claude Code's."""
+    if any(x in raw for x in CLAUDE_SCREEN_STRONG):
+        return "strong"
+    if any(x in raw for x in CLAUDE_SCREEN_WEAK):
+        return "weak"
+    return None
 
 
 def run_bytes(buf: bytes, hit: int) -> bytes:
@@ -983,7 +1168,7 @@ def run_bytes(buf: bytes, hit: int) -> bytes:
 
 def looks_like_claude_screen(raw: bytes) -> bool:
     """True if a render buffer carries at least one of :data:`CLAUDE_SCREEN_SIGNS`."""
-    return any(s in raw for s in CLAUDE_SCREEN_SIGNS)
+    return screen_level(raw) is not None
 
 
 def screen_lines(buf: bytes, hit: int, min_len: int = 8, max_len: int = 400) -> List[str]:
@@ -1017,7 +1202,28 @@ _TOOL_OUT = ("<bash-stdout>", "<bash-stderr>", "<local-command-stdout>", "<local
 MAX_TOOL_TEXT = 4000
 
 #: Kinds a person typed (history = the prompt-history file; the others are typed commands).
-TYPED_KINDS = ("history", "shell-escape", "slash-command")
+TYPED_KINDS = ("history",)
+
+
+def _norm_typed(t: str) -> str:
+    return " ".join(t.split()).lstrip("!").strip()
+
+
+def is_typed(role: str, kind: str, text: str, history: Iterable[str]) -> bool:
+    """Typed=yes rule shared by the Linux and Windows plugins: a prompt-history entry, or a user message
+    (text, ``!command`` or slash command) whose text equals a history entry. A ``<bash-input>`` or
+    ``<command-name>`` message alone is not enough: anyone can write those tags into memory."""
+    if kind == "history":
+        return True
+    if role != "user" or kind not in ("text", "shell-escape", "slash-command"):
+        return False
+    h = history if isinstance(history, (set, frozenset)) else {_norm_typed(x) for x in history}
+    return _norm_typed(text) in h
+
+
+def history_set(texts: Iterable[str]) -> Set[str]:
+    """Normalised history texts for :func:`is_typed`."""
+    return {_norm_typed(t) for t in texts}
 
 
 @dataclasses.dataclass(frozen=True, order=True)
@@ -1145,9 +1351,10 @@ def messages_from_obj(obj) -> Iterator[Message]:
                 yield Message(idx, r, k, t, "", sess, proj)
             continue
         if isinstance(o.get("display"), str) and ("sessionId" in o or "project" in o or "timestamp" in o):
+            # The prompt history holds only what a person typed, so nothing in it is "injected".
             r, k, t = classify_user_text(o["display"])
-            if k == "text":
-                k = "history"
+            if k not in ("shell-escape", "slash-command"):
+                r, k, t = "user", "history", o["display"]
             yield Message(idx, r, k, t, _when(o.get("timestamp")), sess, proj)
         if isinstance(o.get("lastPrompt"), str):
             yield Message(idx, "user", "last-prompt", o["lastPrompt"], "", sess, proj)
@@ -1190,6 +1397,8 @@ ARTIFACT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple(
 )
 #: Installed plugins, skills and caches: hundreds of files that say nothing about a session.
 NOISE_FILE_KINDS = ("claude-install",)
+#: Files read first so the account/organization ids in them are redacted everywhere (see Redactor.learn).
+PRELEARN_KINDS = ("config", "config-backup", "session-registry")
 #: Never read or preview these (they hold credentials).
 SECRET_FILE_KINDS = ("credentials",)
 
@@ -1202,8 +1411,52 @@ def artifact_kind(path: str) -> Optional[str]:
     return None
 
 
+_ENCODED_PROJECT = re.compile(
+    r"(?:[/\\](?:tmp|temp)[/\\]claude-\d*|[/\\]\.claude[/\\]projects)[/\\]([^/\\]+)(?:[/\\]|$)", re.I
+)
+#: Folders inside a project that are not listed (unless asked): they hold thousands of files.
+PROJECT_SKIP = ("/.git/", "/node_modules/", "\\.git\\", "\\node_modules\\")
+
+
+#: Folders too broad to list as a project even if Claude Code was started there (/, /tmp, a home folder,
+#: a drive root, the Windows temp folder): they would list the whole system.
+_BROAD_DIR = re.compile(
+    r"^(?:/|/tmp|/var/tmp|/root|/home/[^/]+|/Users/[^/]+|[A-Za-z]:\\?|[A-Za-z]:\\Users\\[^\\]+"
+    r"|.*[/\\]AppData[/\\]Local[/\\]Temp)$",
+    re.I,
+)
+
+
+def encode_project(path: str) -> str:
+    """Claude Code's folder name for a project path: every character that is not a letter or digit
+    becomes '-' (``/home/u/work/pall`` -> ``-home-u-work-pall``, ``C:\\w`` -> ``C--w``)."""
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
+
+
+def project_dirs(paths: Iterable[str]) -> Set[str]:
+    """Project folders whose encoded names appear under ``/tmp/claude-<uid>/`` or ``~/.claude/projects/``.
+    The encoding is lossy, so a folder counts only if it is itself among ``paths``."""
+    paths = list(paths)
+    encoded = {m.group(1) for p in paths for m in [_ENCODED_PROJECT.search(p or "")] if m}
+    return {
+        p.rstrip("/\\")
+        for p in paths
+        if p and encode_project(p.rstrip("/\\")) in encoded and not _BROAD_DIR.match(p.rstrip("/\\") or "/")
+    }
+
+
+def in_project(path: str, dirs: Set[str], include_skipped: bool = False) -> bool:
+    """True if ``path`` lies under one of ``dirs`` (and not under .git/node_modules unless asked)."""
+    for d in dirs:
+        if path.startswith(d) and path[len(d) : len(d) + 1] in ("/", "\\"):
+            return include_skipped or not any(s in path for s in PROJECT_SKIP)
+    return False
+
+
+#: A session uuid is a whole path component (``.../session-env/<uuid>/``, ``.../<uuid>/tasks/``) or a
+#: transcript file name (``<uuid>.jsonl``). Uuids inside a folder name (``synced/<org>_<account>``) are not.
 _SESSION_UUID_IN_PATH = re.compile(
-    r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I
+    r"(?:^|[/\\])([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.jsonl?)?(?=$|[/\\])", re.I
 )
 
 

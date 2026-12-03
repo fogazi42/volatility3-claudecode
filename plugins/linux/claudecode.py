@@ -946,12 +946,12 @@ class Transcript(interfaces.plugins.PluginInterface):
         if self.config.get("dump-dir"):
             self._write_dump(timeline, hits_for_dump, red)
         for depth, r, parent_missing in timeline:
-            yield depth, self._row(r, parent_missing, "yes" if r.conflict else "no")
+            yield depth, self._row(r, parent_missing, r.conflict_label, red)
             for v in r.variants:
-                yield depth, self._row(v, parent_missing, f"variant of {r.uuid}")
+                yield depth, self._row(v, parent_missing, f"variant of {r.uuid}", red)
 
     @staticmethod
-    def _row(r: core.Record, parent_missing: bool, conflict: str):
+    def _row(r: core.Record, parent_missing: bool, conflict: str, red: core.Redactor):
         na = renderers.NotAvailableValue()
         return (
             r.timestamp or na,
@@ -960,7 +960,7 @@ class Transcript(interfaces.plugins.PluginInterface):
             r.parent or na,
             r.session or na,
             ",".join(r.tools) or "",
-            r.summary,
+            red.redact(r.summary),
             "complete" if r.complete else "fragment",
             r.integrity,
             conflict,
@@ -975,9 +975,9 @@ class Transcript(interfaces.plugins.PluginInterface):
         for _d, r, _pm in timeline:
             for v, of in [(r, None)] + [(x, r.uuid) for x in r.variants]:
                 if v.complete and v.raw is not None:
-                    obj = dict(v.raw)
+                    obj = red.redact_obj(dict(v.raw))
                 else:
-                    obj = {"_fragment": True, "text": v.text, "uuid": v.uuid}
+                    obj = {"_fragment": True, "text": red.redact(v.text or ""), "uuid": v.uuid}
                 if of or r.variants:
                     obj["_conflict"] = {"variant_of": of} if of else {"variants": len(r.variants)}
                 if v.integrity != "ok":
@@ -1072,7 +1072,7 @@ class Screen(interfaces.plugins.PluginInterface):
             ]
         )
 
-    def _scan(self, layer_name, sections, counts, first, claude_only=False):
+    def _scan(self, layer_name, sections, counts, first, claude_only=False, levels=None):
         read = layer_reader(self.context, layer_name)
         seen_runs = set()
         for off in self.context.layers[layer_name].scan(
@@ -1088,11 +1088,14 @@ class Screen(interfaces.plugins.PluginInterface):
             if run in seen_runs:
                 continue
             seen_runs.add(run)
-            if claude_only and not core.looks_like_claude_screen(core.run_bytes(buf, off - base)):
+            level = core.screen_level(core.run_bytes(buf, off - base)) if levels is not None else None
+            if claude_only and level is None:
                 continue
             for line in set(lines):
                 counts[line] = counts.get(line, 0) + 1
                 first.setdefault(line, run)
+                if levels is not None and levels.get(line) != "strong":
+                    levels[line] = level or "none"
 
     def _generator(self):
         kernel = self.config["kernel"]
@@ -1116,11 +1119,11 @@ class Screen(interfaces.plugins.PluginInterface):
         if self.config.get("physical"):
             phys, sections = phys_layer(self.context, kernel)
             owners = PhysOwners(self.context, kernel) if self.config.get("owners") else None
-            counts, first = {}, {}
-            self._scan(phys, sections, counts, first, claude_only=not self.config.get("all-buffers"))
+            counts, first, levels = {}, {}, {}
+            self._scan(phys, sections, counts, first, claude_only=not self.config.get("all-buffers"), levels=levels)
             for line, n in sorted(counts.items(), key=lambda kv: first[kv[0]]):
                 if n >= minc:
-                    src = "phys" + (f" ({owners.label(first[line])})" if owners else "")
+                    src = f"phys {levels.get(line, 'none')}" + (f" ({owners.label(first[line])})" if owners else "")
                     yield 0, (renderers.NotApplicableValue(), src, n, format_hints.Hex(first[line]), red.redact(line))
 
     def run(self):
@@ -1216,12 +1219,12 @@ class Prompts(interfaces.plugins.PluginInterface):
             phys, sections = phys_layer(self.context, kernel)
             owners = PhysOwners(self.context, kernel) if self.config.get("owners") else None
             self._collect(phys, sections, lambda o: "phys" + (f" ({owners.label(o)})" if owners else ""), agg)
-        typed_texts = {text for (role, kind, text) in agg if kind == "history"}
+        typed_texts = core.history_set(text for (role, kind, text) in agg if kind == "history")
         rows = []
         for (role, kind, text), e in agg.items():
             if kind == "injected" and not self.config.get("injected"):
                 continue
-            typed = kind in core.TYPED_KINDS or (role == "user" and kind == "text" and text in typed_texts)
+            typed = core.is_typed(role, kind, text, typed_texts)
             rows.append((role, kind, text, e, typed))
         big = 1 << 62
 
@@ -1271,8 +1274,9 @@ class Files(interfaces.plugins.PluginInterface):
     """Claude Code files still known to the kernel (page cache / dentry cache), including the ones that
     survive ``claude purge``: purge tombstones, session-env directories, the session registry, shell
     snapshots, Bash tool output files under /tmp/claude-<uid>/ and the per-command cwd files. Proves a
-    session existed (and often which one) after the transcript is gone. Small text files get a redacted
-    preview; credentials are never read."""
+    session existed (and often which one) after the transcript is gone. Also lists files in the project
+    folders Claude worked in (``project-file``; .git and node_modules only with ``--all``). Small text
+    files get a redacted preview; credentials are never read."""
 
     _required_framework_version = (2, 13, 0)
     _version = (1, 0, 0)
@@ -1292,7 +1296,7 @@ class Files(interfaces.plugins.PluginInterface):
             ),
             requirements.BooleanRequirement(
                 name="all",
-                description="Also list installed plugins, skills and caches under ~/.claude (hidden by default)",
+                description="Also list installed plugins, skills, caches and project .git/node_modules files",
                 default=False,
                 optional=True,
             ),
@@ -1307,9 +1311,21 @@ class Files(interfaces.plugins.PluginInterface):
             os.makedirs(os.path.abspath(dump), mode=0o700, exist_ok=True)
         na = renderers.NotAvailableValue()
         seen = set()
-        for ino in safe_inodes(self.context, kernel):
+        inodes = list(safe_inodes(self.context, kernel))
+        projects = core.project_dirs(ino.path for ino in inodes)
+        # Learn the account/organization ids first: they also appear in paths and other files.
+        for ino in inodes:
+            red.learn_from_text(ino.path or "")
+        for ino in inodes:
+            if core.artifact_kind(ino.path or "") in core.PRELEARN_KINDS:
+                got = read_cached_file(self.context, kernel, ino.inode)
+                if got:
+                    red.learn_from_text(got[0].rstrip(b"\x00").decode("utf-8", "replace"))
+        for ino in inodes:
             path = ino.path or ""
             kind = core.artifact_kind(path)
+            if kind is None and core.in_project(path, projects, self.config.get("all")):
+                kind = "project-file"
             if kind is None or path in seen:
                 continue
             if kind in core.NOISE_FILE_KINDS and not self.config.get("all"):
@@ -1335,12 +1351,12 @@ class Files(interfaces.plugins.PluginInterface):
                     if nprev:
                         preview = " ".join(text[:nprev].split())
                     if dump:
-                        name = re.sub(r"[^A-Za-z0-9._-]+", "_", path.strip("/"))[-200:]
+                        name = re.sub(r"[^A-Za-z0-9._-]+", "_", red.redact(path).strip("/"))[-200:]
                         write_private(os.path.join(os.path.abspath(dump), name + ".redacted"), text.encode("utf-8"))
             yield 0, (
                 kind,
-                path,
-                core.session_from_path(path) or na,
+                red.redact(path),
+                red.redact(core.session_from_path(path)) or na,
                 size,
                 cached,
                 mtime or na,
