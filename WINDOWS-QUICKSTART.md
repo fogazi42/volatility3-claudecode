@@ -50,10 +50,10 @@ are done, and sign that machine out of Claude (claude.ai, Settings) if you are w
 ## Run single plugins yourself
 
 ```bash
-vol -p plugins -f mem.raw windows.claudecode.Sessions                 # Claude process, version, folder
-vol -p plugins -f mem.raw windows.claudecode.Prompts --physical       # typed prompts and answers
-vol -p plugins -f mem.raw windows.claudecode.Commands --physical      # commands Claude ran
-vol -p plugins -f mem.raw windows.claudecode.Files                    # Claude's files, incl. after purge
+vol -p plugins -f mem.raw claudecode.Sessions                 # Claude process, version, folder
+vol -p plugins -f mem.raw claudecode.Prompts --physical       # typed prompts and answers
+vol -p plugins -f mem.raw claudecode.Commands --physical      # commands Claude ran
+vol -p plugins -f mem.raw claudecode.Files                    # Claude's files, incl. after purge
 ```
 
 `Typed=yes` = text the person typed. `phys` = found somewhere in RAM (no owner). More detail:

@@ -6,7 +6,7 @@ Overwrites, in place in the copy and with same-length filler (so offsets stay va
    every 20-byte window of them (catches truncated copies), in UTF-8 and UTF-16LE;
  - every `sk-ant-<kind>-<chars>` run (any token, full or partial);
  - the account's e-mail, full name, display name, organisation name, account and organisation UUIDs
-   (from TRUTH_DIR/.claude.json), UTF-8 and UTF-16LE.
+   (from TRUTH_DIR/.claude.json), UTF-8 and UTF-16LE, also URL-encoded and upper-case.
 Then re-scans the copy and prints counts only. Never prints a secret. Exit 1 if anything remains.
 """
 
@@ -15,6 +15,7 @@ import mmap
 import re
 import shutil
 import sys
+import urllib.parse
 
 
 def main():
@@ -41,6 +42,9 @@ def main():
         needles.add(t)
         needles.update(t[i : i + 20] for i in range(0, len(t) - 19))
     needles.update(ids)
+    # other spellings of the same values: URL-encoded (e-mail in OAuth URLs) and upper-case uuids
+    needles.update(urllib.parse.quote(v, safe="") for v in ids)
+    needles.update(v.upper() for v in ids)
     needles.update(e for e in extra if e)
     pats = []
     for n in sorted(needles, key=len, reverse=True):

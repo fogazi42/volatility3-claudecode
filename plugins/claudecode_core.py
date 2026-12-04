@@ -5,7 +5,7 @@
 """Volatility-independent core for recovering Claude Code transcript records from raw bytes.
 
 This module has no Volatility import so that the same code runs inside the Volatility 3 plugins
-(``linux.claudecode.*``), inside the standalone ``ccf-carve`` CLI (swap files, disk images) and
+(``claudecode.*``), inside the standalone ``ccf-carve`` CLI (swap files, disk images) and
 inside the unit tests.
 
 Pieces:

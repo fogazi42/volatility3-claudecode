@@ -8,7 +8,7 @@ with the expected values.
 
 Config (JSON, kept outside the repo because it references evidence paths):
 {
-  "vol": "/path/to/vol", "symbols": "/path/to/symbols", "os": "linux",      # or "windows"
+  "vol": "/path/to/vol", "symbols": "/path/to/symbols",                    # symbols: Linux only
   "physical": true,                                                        # pass --physical
   "dumps": [
     {"name": "R1-D1", "path": ".../R1-D1.elf",
@@ -57,11 +57,10 @@ def flatten(rows):
 def check(cfg, d):
     res = {"name": d["name"], "checks": {}, "seconds": {}}
     exp = d.get("expect", {})
-    osn = cfg.get("os", "linux")
     phys = ["--physical"] if cfg.get("physical") else []
     out = {}
     for name, extra in (("Sessions", []), ("Commands", phys), ("Transcript", phys), ("Prompts", phys), ("Files", [])):
-        rows, res["seconds"][name] = run_plugin(cfg, d["path"], f"{osn}.claudecode.{name}", extra)
+        rows, res["seconds"][name] = run_plugin(cfg, d["path"], f"claudecode.{name}", extra)
         out[name] = list(flatten(rows))
     sess, cmds, tr, pr, fl = (out[k] for k in ("Sessions", "Commands", "Transcript", "Prompts", "Files"))
     if "claude_pids" in exp:

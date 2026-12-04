@@ -4,14 +4,14 @@
 #
 """Volatility 3 plugins for Claude Code (Anthropic's agentic coding CLI) on Linux.
 
-* ``linux.claudecode.Sessions``   - one row per running Claude Code process: identity, project, session
+* ``claudecode.Sessions``   - one row per running Claude Code process: identity, project, session
   IDs, account presence and secret inventory (counts and hash prefixes only).
-* ``linux.claudecode.Prompts``    - what the user typed and what Claude answered, wrote and ran.
-* ``linux.claudecode.Commands``   - shell commands run by the agent's Bash tool.
-* ``linux.claudecode.Transcript`` - transcript records (JSONL), ordered by the ``parentUuid`` chain, with
+* ``claudecode.Prompts``    - what the user typed and what Claude answered, wrote and ran.
+* ``claudecode.Commands``   - shell commands run by the agent's Bash tool.
+* ``claudecode.Transcript`` - transcript records (JSONL), ordered by the ``parentUuid`` chain, with
   conflicting copies shown.
-* ``linux.claudecode.Screen``     - the conversation as rendered on Claude's terminal UI.
-* ``linux.claudecode.Files``      - Claude Code files known to the kernel, incl. what survives a purge.
+* ``claudecode.Screen``     - the conversation as rendered on Claude's terminal UI.
+* ``claudecode.Files``      - Claude Code files known to the kernel, incl. what survives a purge.
 
 All output is redacted (best effort, see ``claudecode_core.Redactor``): tokens, keys, account ids and
 e-mail addresses are replaced by ``[REDACTED:<kind>:<sha256[:12]>]``. There is no option that prints them.
@@ -525,7 +525,7 @@ def _common_requirements() -> List[interfaces.configuration.RequirementInterface
             name="pid", description="Only these Claude Code PIDs", element_type=int, optional=True
         ),
         requirements.BooleanRequirement(
-            name="scan-tasks",
+            name="scan-processes",
             description="Also find Claude processes by scanning for task_structs (smeared task lists)",
             default=False,
             optional=True,
@@ -555,7 +555,7 @@ def _no_claude_warning(found: bool) -> None:
     if not found:
         vollog.warning(
             "no live Claude Code process in this image. Use --physical to search freed memory and "
-            "linux.claudecode.Files for files that survive 'claude purge'."
+            "claudecode.Files for files that survive 'claude purge'."
         )
 
 
@@ -569,6 +569,7 @@ class Sessions(interfaces.plugins.PluginInterface):
 
     _required_framework_version = (2, 13, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Sessions (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -579,7 +580,7 @@ class Sessions(interfaces.plugins.PluginInterface):
         registry = claude_session_registry(self.context, kernel)
         found = False
         for task, comm, exe, argv in iter_claude_tasks(
-            self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
+            self.context, kernel, self.config.get("pid"), self.config.get("scan-processes", False)
         ):
             found = True
             red = core.Redactor()
@@ -710,6 +711,7 @@ class Commands(interfaces.plugins.PluginInterface):
 
     _required_framework_version = (2, 13, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Commands (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -731,7 +733,7 @@ class Commands(interfaces.plugins.PluginInterface):
         claude = {
             int(t.pid): (t, exe)
             for t, _c, exe, _a in iter_claude_tasks(
-                self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
+                self.context, kernel, self.config.get("pid"), self.config.get("scan-processes", False)
             )
         }
         _no_claude_warning(bool(claude))
@@ -866,6 +868,7 @@ class Transcript(interfaces.plugins.PluginInterface):
 
     _required_framework_version = (2, 13, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Transcript (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -875,7 +878,7 @@ class Transcript(interfaces.plugins.PluginInterface):
             + [
                 requirements.VersionRequirement(name="pagecache", component=pagecache.Files, version=(1, 0, 0)),
                 requirements.BooleanRequirement(
-                    name="pagecache",
+                    name="filecache",
                     description="Scan cached pages of Claude Code's files (~/.claude, /tmp/claude-*)",
                     default=False,
                     optional=True,
@@ -891,7 +894,7 @@ class Transcript(interfaces.plugins.PluginInterface):
     def _process_hits(self, kernel) -> Iterator[Tuple[core.Hit, str]]:
         found = False
         for task, _comm, _exe, _argv in iter_claude_tasks(
-            self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
+            self.context, kernel, self.config.get("pid"), self.config.get("scan-processes", False)
         ):
             found = True
             layer_name = task.add_process_layer()
@@ -932,7 +935,7 @@ class Transcript(interfaces.plugins.PluginInterface):
         sources = [self._process_hits(kernel)]
         if self.config.get("physical"):
             sources.append(self._physical_hits(kernel))
-        if self.config.get("pagecache"):
+        if self.config.get("filecache"):
             sources.append(self._pagecache_hits(kernel))
         for src in sources:
             for h, where in src:
@@ -989,7 +992,7 @@ class Transcript(interfaces.plugins.PluginInterface):
         os.makedirs(out, mode=0o700, exist_ok=True)
         write_private(os.path.join(out, "transcript.redacted.jsonl"), body)
         manifest = {
-            "plugin": "linux.claudecode.Transcript",
+            "plugin": "claudecode.Transcript",
             "version": ".".join(map(str, self._version)),
             "records": len(lines),
             "jsonl_sha256": hashlib.sha256(body).hexdigest(),
@@ -1053,6 +1056,7 @@ class Screen(interfaces.plugins.PluginInterface):
 
     _required_framework_version = (2, 13, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Screen (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -1103,7 +1107,7 @@ class Screen(interfaces.plugins.PluginInterface):
         minc = self.config.get("min-copies", 1)
         found = False
         for task, _c, _e, _a in iter_claude_tasks(
-            self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
+            self.context, kernel, self.config.get("pid"), self.config.get("scan-processes", False)
         ):
             found = True
             layer_name = task.add_process_layer()
@@ -1156,6 +1160,7 @@ class Prompts(interfaces.plugins.PluginInterface):
 
     _required_framework_version = (2, 13, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Prompts (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -1208,7 +1213,7 @@ class Prompts(interfaces.plugins.PluginInterface):
         agg: Dict[Tuple[str, str, str], dict] = {}
         found = False
         for task, _c, _e, _a in iter_claude_tasks(
-            self.context, kernel, self.config.get("pid"), self.config.get("scan-tasks", False)
+            self.context, kernel, self.config.get("pid"), self.config.get("scan-processes", False)
         ):
             found = True
             layer_name = task.add_process_layer()
@@ -1280,6 +1285,7 @@ class Files(interfaces.plugins.PluginInterface):
 
     _required_framework_version = (2, 13, 0)
     _version = (1, 0, 0)
+    hidden = True  # run it as claudecode.Files (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -1372,7 +1378,7 @@ class Files(interfaces.plugins.PluginInterface):
                 ("Size", int),
                 ("CachedPages", int),
                 ("Modified", str),
-                ("Preview(redacted)", str),
+                ("Detail(redacted)", str),
             ],
             self._generator(),
         )

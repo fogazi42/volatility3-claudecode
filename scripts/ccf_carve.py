@@ -130,7 +130,7 @@ def main(argv=None) -> int:
 
 
 def prompts(a) -> int:
-    """Prompts/answers/tool calls in a raw file, same rules as linux.claudecode.Prompts."""
+    """Prompts/answers/tool calls in a raw file, same rules as claudecode.Prompts."""
     red = core.Redactor()
     agg = {}
     with open(a.image, "rb") as f:

@@ -23,7 +23,7 @@ and has a regression test in `tests/test_regressions_v2.py`.
 | Nothing said that purge leaves files behind (tombstones, session-env, Bash output files) | New `Files` plugin |
 | Plugins printed nothing and no reason when Claude was not running | A warning says so and names the options that still work |
 | Physical hits had no owner | `--owners` names the process that maps the page, or `unowned` |
-| Linux only | Windows plugins with the same columns (`windows.claudecode.*`) |
+| Linux only | Linux and Windows: one set of plugins (`claudecode.*`) that detects the OS, same columns on both |
 
 Not fixed (by design or not fixable from memory alone):
 
@@ -65,3 +65,13 @@ indistinguishable from a real one.
 Still possible, and documented: a program running as the same user can plant data inside Claude's own
 memory; it then looks like Claude's (`pid`, and `Typed=yes` for a history line). JSON written with spaces
 after `:` (not Claude Code's format), records over 2 MiB and an `eval "..."` wrapper are not recognised.
+
+## One plugin set for all OSes
+
+`plugins/claudecode.py` holds the six plugins users run (`claudecode.Sessions` and so on). Each checks the
+kernel symbols of the image (`init_task` = Linux, `PsActiveProcessHead` = Windows, `_kernproc` = macOS,
+reported as unsupported) and runs the Linux or Windows implementation with the same options. The OS
+implementations are hidden from `vol -h`. Options were aligned so both OSes take the same flags:
+`--scan-processes` (was `--scan-tasks` on Linux), `Transcript --filecache` (was `--pagecache`), and `Files`
+has the same columns on both (`Detail(redacted)`, `CachedPages`). Checked: PALL D1-D4 give the same results
+as before, the Windows synthetic test passes 86/86.

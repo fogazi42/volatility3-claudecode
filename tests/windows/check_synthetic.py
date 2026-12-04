@@ -92,19 +92,19 @@ def main(argv=None) -> int:
         shutil.rmtree(d, ignore_errors=True)
 
     runs = {
-        "Sessions": ("windows.claudecode.Sessions", []),
-        "Commands": ("windows.claudecode.Commands", []),
-        "CommandsPhys": ("windows.claudecode.Commands", ["--physical", "--owners"]),
-        "Prompts": ("windows.claudecode.Prompts", []),
-        "PromptsPhys": ("windows.claudecode.Prompts", ["--physical"]),
-        "Transcript": ("windows.claudecode.Transcript", []),
+        "Sessions": ("claudecode.Sessions", []),
+        "Commands": ("claudecode.Commands", []),
+        "CommandsPhys": ("claudecode.Commands", ["--physical", "--owners"]),
+        "Prompts": ("claudecode.Prompts", []),
+        "PromptsPhys": ("claudecode.Prompts", ["--physical"]),
+        "Transcript": ("claudecode.Transcript", []),
         "TranscriptAll": (
-            "windows.claudecode.Transcript",
+            "claudecode.Transcript",
             ["--physical", "--owners", "--filecache", "--dump-dir", tdump],
         ),
-        "Screen": ("windows.claudecode.Screen", []),
-        "ScreenPhys": ("windows.claudecode.Screen", ["--physical"]),
-        "Files": ("windows.claudecode.Files", ["--dump-dir", fdump]),
+        "Screen": ("claudecode.Screen", []),
+        "ScreenPhys": ("claudecode.Screen", ["--physical"]),
+        "Files": ("claudecode.Files", ["--dump-dir", fdump]),
     }
     res: Dict[str, Tuple[List[dict], dict]] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as ex:
@@ -303,11 +303,11 @@ def main(argv=None) -> int:
             c.ok(r["Session"] == S, "Files: session from path")
             if f.get("cached_record_uuid"):
                 c.ok(
-                    "records 1" in r["Detail"] and "dumped" in r["Detail"],
+                    "records 1" in r["Detail(redacted)"] and "dumped" in r["Detail(redacted)"],
                     "Files: cached transcript scanned + dumped",
                 )
         if r and f["kind"] == "credentials":
-            c.ok("content not read" in r["Detail"], "Files: credentials never read")
+            c.ok("content not read" in r["Detail(redacted)"], "Files: credentials never read")
     if os.path.isdir(fdump):
         dumped = [os.path.join(fdump, x) for x in os.listdir(fdump)]
         c.ok(all(stat.S_IMODE(os.stat(p).st_mode) == 0o600 for p in dumped), "Files dump: mode 0600")
