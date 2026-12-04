@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
-# demo_case.sh IMAGE [SYMBOLS_DIR] [linux|windows]
+# demo_case.sh IMAGE [SYMBOLS_DIR]      (SYMBOLS_DIR: Linux images only; the plugins detect the OS)
 # Answers the case questions for one memory image, in this order:
 #   WHO ran Claude Code, what did the person TYPE, what did Claude RUN and WRITE, which FILES are left.
 # All output is redacted by the plugins.
 set -euo pipefail
-IMG=${1:?usage: demo_case.sh IMAGE [SYMBOLS_DIR] [linux|windows]}
-SYM=${2:-symbols}
-OS=${3:-linux}
+IMG=${1:?usage: demo_case.sh IMAGE [SYMBOLS_DIR]}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-VOL="vol -q -s $SYM -p $HERE/plugins -f $IMG"
-P=$OS.claudecode
+VOL="vol -q ${2:+-s $2} -p $HERE/plugins -f $IMG"
+P=claudecode
 hdr() { printf '\n=== %s ===\n' "$1"; }
 hdr "WHO   - $P.Sessions"
 $VOL $P.Sessions | tail -n +3 | cut -f1-9

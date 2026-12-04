@@ -1,55 +1,56 @@
 # volatility3-claudecode
 
-Volatility 3 plugins that find **Claude Code** sessions in a memory image, on **Linux and Windows**.
+Volatility 3 plugins that find **Claude Code** sessions in a memory image. **One set of plugins for Linux
+and Windows**: each plugin detects the operating system of the image and gives the same columns on both.
 They tell you what the person typed, what Claude answered, which commands it ran, which files it wrote,
 and which traces are left, even after `claude purge --all` has deleted everything on disk.
 
-> Branch `v2`. The original version is frozen on `main` (tag `v1.0`).
-> Linux: tested on real Claude Code sessions. Windows: tested on a public Windows image with planted
-> test data only; your first real Windows Claude Code image is the first real-world test (see "Windows").
+> Linux: tested on real Claude Code sessions (Claude Code 2.1.334 and 2.1.335). Windows: tested on a public
+> Windows 10 image with a planted session; not yet on a real Windows Claude Code session (see "Windows").
+> Volatility 3 2.28.2 (the latest release). The original v1 is kept on `main` (tag `v1.0`).
 
 ## Quick start (5 minutes)
 
 ```bash
-# 1. Install Volatility 3 and get the plugins
-python3 -m venv venv && . venv/bin/activate
+# 1. Install Volatility 3
+python3 -m venv venv && . venv/bin/activate          # Windows: py -m venv venv && venv\Scripts\activate
 pip install volatility3==2.28.2 pytest
-git clone -b v2 https://gitlab.os3.nl/babdelkader/volatility3-claudecode.git
-P=volatility3-claudecode/plugins
 
-# 2. Check the plugins load (should print 0 failures)
-python -m pytest -q volatility3-claudecode/tests
+# 2. Get the plugins (unzip the release, or clone the repository) and check they load
+cd volatility3-claudecode
+python -m pytest -q tests                            # should end with "passed"
 
-# 3. Run on your image (Linux image: add -s <symbols dir>, see "Linux")
-vol -p $P -f memory.raw windows.claudecode.Sessions      # or linux.claudecode.Sessions
-vol -p $P -f memory.raw windows.claudecode.Prompts --physical
+# 3. Run on a memory image
+vol -p plugins -f memory.raw claudecode.Sessions                  # Windows image
+vol -p plugins -s symbols -f memory.lime claudecode.Sessions      # Linux image: needs the kernel's symbols
 ```
 
 If `Sessions` prints nothing, Claude was not running when the image was taken. That is normal after a
 purge: go on with `Prompts --physical`, `Commands --physical` and `Files`.
 
-## The six plugins
+Everything at once, saved to one folder: `python scripts/run_all.py memory.raw` (add `--symbols <dir>` for
+a Linux image, `--quick` to skip the slow full-memory scans). Testing on Windows for someone else? Send them
+`WINDOWS-QUICKSTART.md`.
 
-Replace `linux` with `windows` for a Windows image. Every plugin has the same columns on both.
+## The six plugins
 
 | Run this | It answers | Works after Claude exits? |
 |---|---|---|
-| `linux.claudecode.Sessions` | Which Claude Code process, version, folder, session ID, is an account logged in | No (needs the process) |
-| `linux.claudecode.Prompts --physical` | What the person typed (with the time), what Claude answered, wrote and ran | Yes, for a while |
-| `linux.claudecode.Commands --physical` | Every shell command Claude's Bash tool ran | Yes, for a while |
-| `linux.claudecode.Files` | Claude's files the OS still knows about, including what purge leaves behind, and files in the project folder (e.g. what Claude wrote) | Yes |
-| `linux.claudecode.Transcript --physical` | The raw transcript records, in conversation order | Yes, for a while |
-| `linux.claudecode.Screen` | The conversation as it was drawn on Claude's terminal | Best while running |
+| `claudecode.Sessions` | Which Claude Code process, version, folder, session ID, is an account logged in | No (needs the process) |
+| `claudecode.Prompts --physical` | What the person typed (with the time), what Claude answered, wrote and ran | Yes, for a while |
+| `claudecode.Commands --physical` | Every shell command Claude's Bash tool ran | Yes, for a while |
+| `claudecode.Files` | Claude's files the OS still knows about, including what purge leaves behind, and files in the project folder (e.g. what Claude wrote) | Yes |
+| `claudecode.Transcript --physical` | The raw transcript records, in conversation order | Yes, for a while |
+| `claudecode.Screen` | The conversation as it was drawn on Claude's terminal | Best while running |
 
-Useful options (all plugins): `--pid 1234` (one process), `--physical` (also search all of RAM,
-including freed memory), `--owners` (with `--physical`: name the process that holds each hit).
-`Prompts --injected` also shows text Claude Code adds itself. `Transcript --dump-dir out/` writes the
-records as JSONL plus a manifest with offsets and SHA-256 hashes. `Files --all` also lists installed
-plugins and caches.
+Useful options: `--pid 1234` (one process), `--physical` (also search all of RAM, including freed memory),
+`--owners` (with `--physical`: name the process that holds each hit), `--scan-processes` (also find Claude
+by scanning for process structures, for smeared or unlinked process lists). `Prompts --injected` also shows
+text Claude Code adds itself. `Transcript --filecache` also reads cached pages of Claude's files;
+`--dump-dir out/` writes the records as JSONL plus a manifest with offsets and SHA-256 hashes. `Files --all`
+also lists installed plugins and caches; `Files --preview 0` hides the redacted text preview.
 
-Everything at once, saved to one folder (Windows, macOS or Linux): `python scripts/run_all.py memory.raw`
-(add `--os linux --symbols <dir>` for a Linux image, `--quick` to skip the slow full-memory scans).
-Testing on Windows for someone else? Send them `WINDOWS-QUICKSTART.md`.
+One-shot case summary (bash): `scripts/demo_case.sh memory.raw [symbols]`.
 
 ## How to read the output (important)
 
@@ -85,13 +86,13 @@ Testing on Windows for someone else? Send them `WINDOWS-QUICKSTART.md`.
 
 ## Linux
 
-You need an ISF symbol file for the exact kernel of the image.
+You need an ISF symbol file for the exact kernel of the image (`-s symbols`).
 
 ```bash
 # on the machine, or from its debug package (Ubuntu: linux-image-$(uname -r)-dbgsym)
 dwarf2json linux --elf /usr/lib/debug/boot/vmlinux-<kernel> --system-map /boot/System.map-<kernel> \
   | xz > symbols/linux/<kernel>.json.xz
-vol -s symbols -p $P -f mem.lime linux.claudecode.Prompts --physical
+vol -s symbols -p plugins -f mem.lime claudecode.Prompts --physical
 ```
 
 Take the image with a hypervisor dump if you can (`virsh dump --memory-only`, QEMU `dump-guest-memory`).
@@ -106,11 +107,11 @@ Volatility downloads the Windows symbols from Microsoft by itself (needs interne
 2. Run:
 
 ```bash
-vol -p $P -f memory.raw windows.pslist | grep -i claude    # is Claude there?
-vol -p $P -f memory.raw windows.claudecode.Sessions
-vol -p $P -f memory.raw windows.claudecode.Prompts --physical
-vol -p $P -f memory.raw windows.claudecode.Commands --physical
-vol -p $P -f memory.raw windows.claudecode.Files
+vol -p plugins -f memory.raw windows.pslist | grep -i claude    # is Claude there?
+vol -p plugins -f memory.raw claudecode.Sessions
+vol -p plugins -f memory.raw claudecode.Prompts --physical
+vol -p plugins -f memory.raw claudecode.Commands --physical
+vol -p plugins -f memory.raw claudecode.Files
 ```
 
 What it looks for: `claude.exe` (native install, `%USERPROFILE%\.local\bin`) or `node.exe` running
@@ -179,19 +180,20 @@ Windows helpers). Plugin regression on images: `tests/run_validation.py`.
   the swap or page file).
 * After about 15 minutes of normal use the conversation was gone from RAM in our tests. `Files` still
   shows that a session existed.
-* Windows: only tested on planted data. macOS is not supported.
+* Windows: only tested on planted data. macOS images are recognised and reported as not supported.
 
 ## Files in this repository
 
 | Path | What |
 |---|---|
+| `plugins/claudecode.py` | The six plugins (`claudecode.*`): detect the OS and run the matching implementation |
+| `plugins/linux/claudecode.py`, `plugins/windows/claudecode.py` | The Linux and Windows implementations (same columns) |
 | `plugins/claudecode_core.py` | Parser, redaction, merging. No Volatility import, shared by everything |
-| `plugins/linux/claudecode.py`, `plugins/windows/claudecode.py` | The Volatility plugins |
 | `scripts/run_all.py` | Run all plugins on one image, results in one folder (any OS) |
 | `scripts/ccf_carve.py`, `scripts/demo_case.sh` | Carver for raw files, one-shot case summary (bash) |
 | `WINDOWS-QUICKSTART.md` | One page for someone testing on a Windows image |
 | `tests/` | Unit and regression tests, Windows synthetic test (`tests/windows/`) |
-| `docs/` | Write-up, proof, Windows notes, what changed in v2 (`docs/v2-changes.md`) |
+| `docs/` | Contest write-up (`writeup.md`), proof on one image (`proof.md`), Windows notes, what changed in v2 |
 
 ## Licence
 

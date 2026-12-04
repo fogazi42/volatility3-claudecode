@@ -40,14 +40,14 @@ $ scripts/demo_case.sh DEMO-D2.elf symbols
 
 Full output: [`examples/DEMO-D2.case.txt`](../examples/DEMO-D2.case.txt). The parts that answer each question:
 
-**Who** - `linux.claudecode.Sessions`
+**Who** - `claudecode.Sessions`
 ```text
 PID   PPID  COMM    Start                      Version  CWD                  SessionIDs                            Account
 3854  3839  claude  2026-12-02T15:23:48+00:00  2.1.334  /home/ccfv/work/demo 2a7c6e51-b1cf-4ca4-beb9-5ad0e939e5e6  yes 2885ca0dd469
 ```
 (`Account` = an account is logged in; the value is the first 12 hex of SHA-256 of its account UUID, never the UUID.)
 
-**What was asked** - `linux.claudecode.Prompts --physical`
+**What was asked** - `claudecode.Prompts --physical`
 ```text
 When                      Role       Kind         Copies  Sources        Text
 2026-12-02T15:24:27.684Z  user       history      2       phys           Create a file notes.txt in this directory that contains the line CCFV-DEMO-535c4b2e959d8f2a followed by one sentence about memory forensics.
@@ -61,7 +61,7 @@ Three independent sources: `history` = entries of the old `history.jsonl` that p
 freed, not wiped - and they carry the typing time); `text` = the API messages Claude keeps in its heap;
 `last-prompt` = a transcript metadata record.
 
-**What it ran** - `linux.claudecode.Commands --physical`
+**What it ran** - `claudecode.Commands --physical`
 ```text
 Source             PPID  COMM  Command                                     Extra
 memory:spawn-argv  3854  bash  echo CCFV-DEMO-535c4b2e959d8f2a; sleep 90   /tmp/claude-126a-cwd @va 0x3e595d24966
@@ -69,7 +69,7 @@ memory:spawn-argv  3854  bash  echo CCFV-DEMO-535c4b2e959d8f2a; sleep 90   /tmp/
 The shell had already exited; the command comes from the Bash-tool wrapper string
 (`bash -c "source <snapshot> && eval '<cmd>' < /dev/null && pwd -P >| /tmp/claude-XXXX-cwd"`) still in Claude's heap.
 
-**What it did** - `linux.claudecode.Transcript --physical --pagecache`
+**What it did** - `claudecode.Transcript --physical --filecache`
 ```text
 2026-12-02T15:24:31.189Z  user/tool_result  ...  result: File created successfully at: /home/ccfv/work/demo/notes.txt
 ```

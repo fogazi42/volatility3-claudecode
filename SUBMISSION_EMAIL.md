@@ -1,40 +1,57 @@
-# DRAFT - do not send (the team sends it)
+# Contest e-mails (drafts, not sent)
 
-**To:** contest@volatilityfoundation.org
-**Subject:** 2026 Volatility Plugin Contest submission: volatility3-claudecode (Claude Code sessions from Linux memory)
+Deadline: **31 December 2026** (earlier is better: ties go to the earlier submission).
+Address: contest@volatilityfoundation.org
+
+## E-mail 1: ask for the ICLA (send now)
+
+**Subject:** 2026 Plugin Contest: request for the Individual Contributor License Agreement
 
 Dear Volatility Foundation team,
 
-We would like to submit **volatility3-claudecode** to the 2026 Volatility Plugin Contest as a single entry.
+We plan to submit a Volatility 3 plugin set to the 2026 Volatility Plugin Contest (memory forensics of
+Claude Code, Anthropic's AI coding agent, on Linux and Windows). Could you send us the Individual
+Contributor License Agreement? We are a team of three, so we will each sign one.
 
-**Team:** Bassel Abdelkader, Mahmoud Ikhlaf, Kaloyan Andreev - University of Amsterdam
-(prize contact: <to be decided by the team>)
+Kind regards,
+Bassel Abdelkader, Mahmoud Ikhlaf, Kaloyan Andreev
+University of Amsterdam
 
-**What it is.** Four Volatility 3 plugins that recover Claude Code (Anthropic's agentic coding CLI) activity
-from Linux memory, including after `claude purge` has deleted the session from disk:
+## E-mail 2: the submission (after the ICLAs are signed)
 
-- `linux.claudecode.Sessions` - Claude Code processes, version, project, session IDs, account presence and a
-  secret inventory (hashes only);
-- `linux.claudecode.Commands` - the shell commands the agent ran, with the process chain and session ID, from
-  live shells and from Claude's memory;
-- `linux.claudecode.Transcript` - transcript records from process memory, freed physical pages and the page
-  cache, ordered by the `parentUuid` chain, with a JSONL/manifest export;
-- `linux.claudecode.Screen` - the conversation as rendered by Claude Code's terminal UI.
+**Subject:** 2026 Volatility Plugin Contest submission: volatility3-claudecode (Claude Code sessions from Linux and Windows memory)
 
-All output is redacted by default (OAuth tokens, API keys, cookies, e-mail addresses). The plugins work on
-QEMU ELF dumps, AVML and LiME images and include fixes for three kernel-7.0 gaps (boot time, page index,
-large-folio page cache) that we would be glad to upstream.
+Dear Volatility Foundation team,
 
-**Included** (repository: <REPO LINK - to be added>):
-- source code (VSL 1.0 - pending team confirmation), unit tests and a validation runner;
-- README with installation and usage, and `docs/writeup.md` (motivation, novelty, method, results);
-- a memory sample demonstrating the plugins: <SAMPLE LINK - token-overwritten demo image, to be added
-  after the demo account session has been revoked>;
-- the signed Individual Contributor License Agreement(s): <attached after we receive the ICLA form>.
+We would like to submit **volatility3-claudecode** to the 2026 Volatility Plugin Contest as **one entry**.
 
-**Results in short** (controlled lab, byte-exact against ground truth, held-out run analysed once with the
-plugin frozen): 52/57 transcript records recovered while the session runs; 28/68 after the purge with the
-session still open; 22-26/68 after exit; control string 0 hits; 12/12 held-out checks passed.
+**Team:** Bassel Abdelkader, Mahmoud Ikhlaf, Kaloyan Andreev, University of Amsterdam.
+Prize contact: <NAME, decided by the team>.
+
+**What it is.** Six Volatility 3 plugins that recover the activity of Claude Code (Anthropic's AI coding
+agent) from a memory image, including after `claude purge --all` has deleted the session from disk. One
+set of plugins works for Linux and Windows images (the plugins detect the OS, same columns on both):
+
+- `claudecode.Sessions`: the Claude Code process, version, folder, session ids, account presence (hashed);
+- `claudecode.Prompts`: what the person typed and when, Claude's answers, the files it wrote;
+- `claudecode.Commands`: the shell commands the agent ran;
+- `claudecode.Files`: Claude Code files the OS still knows, including the traces purge leaves behind;
+- `claudecode.Transcript`: transcript records in conversation order, with forged copies flagged;
+- `claudecode.Screen`: the conversation as drawn on Claude's terminal.
+
+All output is redacted (tokens, keys, e-mail, account ids). On a real session wiped with
+`claude purge --all`, the plugins recovered all typed prompts with their times, the answers, the written
+file and both commands one minute after Claude exited, and still proved the session 15 minutes later.
+
+**Included**
+- Source code (Volatility Software License 1.0): attached `volatility3-claudecode-v2.zip`
+  (repository: <REPO LINK, optional>).
+- How to use it: `README.md` (quick start, every column explained) and `scripts/run_all.py`.
+- Write-up (motivation, novelty, method, results, why it should win): `docs/writeup.md`.
+- Memory samples (sanitised, with the Linux symbols): <SAMPLE LINK>
+  - `ccfv-pall-D3.sanitized.elf.zst` (SHA-256 3dd6cbf74ae4bd3e2720a74c53003a7942158847054dbfe699c09678704bc060): after `claude purge --all`, Claude exited;
+  - `ccfv-demo-D2.sanitized.elf.zst` (SHA-256 7ec0392ae2997fe0a7df73508d2559cc0a53b94da0db7caefda1c1e9e6960dee): after `claude purge <project>`, Claude open.
+- Signed ICLAs: attached.
 
 We are happy to answer questions or present the work.
 
@@ -43,6 +60,13 @@ Bassel Abdelkader, Mahmoud Ikhlaf, Kaloyan Andreev
 University of Amsterdam
 
 ---
-*Before sending: (1) request the ICLA form from the contest address and have each team member sign it;
-(2) choose the repository host and add the link; (3) confirm licence and author lines; (4) revoke the guest's
-Claude sessions; (5) add the memory sample link.*
+
+## Checklist before e-mail 2
+
+1. Revoke the test VM's Claude login (claude.ai, Settings, active sessions). The samples are sanitised,
+   but this makes any missed fragment useless.
+2. Each team member signs the ICLA; all three agree to the licence (VSL 1.0) and author lines.
+3. Upload the two `.zst` samples plus `symbols/` somewhere the judges can download (e.g. SURFdrive,
+   Google Drive) and fill in the link and hashes (`SAMPLES-SHA256.txt` in the sample folder).
+4. Decide the prize contact.
+5. Attach the source zip from `~/contest/` on elm (built from branch v2).

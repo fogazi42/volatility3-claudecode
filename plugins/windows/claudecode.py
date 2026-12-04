@@ -4,14 +4,14 @@
 #
 """Volatility 3 plugins for Claude Code (Anthropic's agentic coding CLI) on Windows.
 
-* ``windows.claudecode.Sessions``   - one row per Claude Code process (claude.exe or node.exe running
+* ``claudecode.Sessions``   - one row per Claude Code process (claude.exe or node.exe running
   the npm package): identity, project, session IDs, account presence and secret inventory.
-* ``windows.claudecode.Commands``   - shells started by the agent's Bash tool (Git Bash) or PowerShell
+* ``claudecode.Commands``   - shells started by the agent's Bash tool (Git Bash) or PowerShell
   tool, live and recovered from memory.
-* ``windows.claudecode.Prompts``    - what the user typed and what the agent answered or ran.
-* ``windows.claudecode.Transcript`` - transcript records (JSONL) ordered by the ``parentUuid`` chain.
-* ``windows.claudecode.Screen``     - conversation text as rendered by the terminal UI.
-* ``windows.claudecode.Files``      - Claude Code files named by FILE_OBJECTs (they survive a purge).
+* ``claudecode.Prompts``    - what the user typed and what the agent answered or ran.
+* ``claudecode.Transcript`` - transcript records (JSONL) ordered by the ``parentUuid`` chain.
+* ``claudecode.Screen``     - conversation text as rendered by the terminal UI.
+* ``claudecode.Files``      - Claude Code files named by FILE_OBJECTs (they survive a purge).
 
 The output columns are the same as those of the ``linux.claudecode`` plugins. Processes come from the
 EPROCESS list (optionally from pool scanning), command lines, working directories and environments from
@@ -738,7 +738,7 @@ def _no_claude_warning(found: bool) -> None:
     if not found:
         vollog.warning(
             "no live Claude Code process in this image. Use --physical to search freed memory and "
-            "windows.claudecode.Files for files that survive 'claude purge'."
+            "claudecode.Files for files that survive 'claude purge'."
         )
 
 
@@ -782,6 +782,7 @@ class Sessions(interfaces.plugins.PluginInterface, _Common):
 
     _required_framework_version = (2, 0, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Sessions (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -904,10 +905,22 @@ class Commands(interfaces.plugins.PluginInterface, _Common):
 
     _required_framework_version = (2, 0, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Commands (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
-        return _common_requirements() + _physical_requirements()
+        return (
+            _common_requirements()
+            + _physical_requirements()
+            + [
+                requirements.BooleanRequirement(
+                    name="history",
+                    description="Also recover commands from Claude's memory (tool calls, spawn strings of exited shells)",
+                    default=True,
+                    optional=True,
+                ),
+            ]
+        )
 
     def _row(self, source, pid, ppid, chain, comm, cwd, command, session, tool_id, when, where, red):
         na = self._na
@@ -1060,7 +1073,7 @@ class Commands(interfaces.plugins.PluginInterface, _Common):
         seen_cmds: Set[str] = set()
         seen_ids: Set[str] = set()
         yield from self._live(claude, red, seen_cmds)
-        for c in claude:
+        for c in claude if self.config.get("history", True) else []:
             layer_name = process_layer(c.proc)
             if not layer_name:
                 continue
@@ -1117,6 +1130,7 @@ class Prompts(interfaces.plugins.PluginInterface, _Common):
 
     _required_framework_version = (2, 0, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Prompts (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -1236,6 +1250,7 @@ class Transcript(interfaces.plugins.PluginInterface, _Common):
 
     _required_framework_version = (2, 0, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Transcript (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -1372,7 +1387,7 @@ class Transcript(interfaces.plugins.PluginInterface, _Common):
         os.makedirs(out, mode=0o700, exist_ok=True)
         write_private(os.path.join(out, "transcript.redacted.jsonl"), body)
         manifest = {
-            "plugin": "windows.claudecode.Transcript",
+            "plugin": "claudecode.Transcript",
             "version": ".".join(map(str, self._version)),
             "records": len(lines),
             "jsonl_sha256": hashlib.sha256(body).hexdigest(),
@@ -1429,6 +1444,7 @@ class Screen(interfaces.plugins.PluginInterface, _Common):
 
     _required_framework_version = (2, 0, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Screen (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -1537,6 +1553,7 @@ class Files(interfaces.plugins.PluginInterface, _Common):
 
     _required_framework_version = (2, 0, 0)
     _version = (2, 0, 0)
+    hidden = True  # run it as claudecode.Files (any OS); see plugins/claudecode.py
 
     @classmethod
     def get_requirements(cls):
@@ -1545,6 +1562,9 @@ class Files(interfaces.plugins.PluginInterface, _Common):
                 name="kernel", description="Windows kernel", architectures=["Intel32", "Intel64"]
             ),
             requirements.VersionRequirement(name="filescan", component=filescan.FileScan, version=(2, 0, 0)),
+            requirements.IntRequirement(
+                name="preview", description="Characters of redacted preview per file (0 = none)", default=300, optional=True
+            ),
             requirements.BooleanRequirement(
                 name="all",
                 description="Also list installed plugins, skills and caches (noise kinds)",
@@ -1562,6 +1582,7 @@ class Files(interfaces.plugins.PluginInterface, _Common):
     def _generator(self):
         kernel = self._kernel()
         dump = self.config.get("dump-dir")
+        nprev = self.config.get("preview", 300)
         red = core.Redactor()
         manifest = []
         if dump:
@@ -1587,6 +1608,7 @@ class Files(interfaces.plugins.PluginInterface, _Common):
                 size = file_object_size(self.context, kernel, fobj)
                 if size is not None:
                     break
+            cached = 0
             detail = [
                 f"objects {len(art.objects)} @" + ",".join(f"{f.vol.offset:#x}" for f in art.objects[:3])
             ]
@@ -1601,16 +1623,19 @@ class Files(interfaces.plugins.PluginInterface, _Common):
                 if buf:
                     if size is not None and len(buf) > size:
                         buf = buf[:size]
-                    nz = sum(1 for i in range(0, len(buf), PAGE) if any(buf[i : i + PAGE]))
-                    detail.append(f"cached {nz} pages ({'+'.join(used)})")
+                    cached = sum(1 for i in range(0, len(buf), PAGE) if any(buf[i : i + PAGE]))
+                    detail.append(f"cache: {'+'.join(used)}")
                     if art.kind in _SCAN_KINDS:
                         nrec = sum(
                             1 for h in core.scan_buffer(buf) if core.record_from_hit(h, "filecache", red)
                         )
                         if nrec:
                             detail.append(f"records {nrec}")
+                    # redact first, then cut: a cut must not leave half a secret unredacted
+                    text = red.redact(buf.replace(b"\x00", b"").decode("utf-8", "replace"))
+                    if nprev:
+                        detail.append("text: " + " ".join(text[:nprev].split()))
                     if dump:
-                        text = red.redact(buf.replace(b"\x00", b"").decode("utf-8", "replace"))
                         body = text.encode("utf-8")
                         name = safe_file_name(red.redact(art.path)) + ".redacted.txt"
                         write_private(os.path.join(dump, name), body)
@@ -1633,6 +1658,8 @@ class Files(interfaces.plugins.PluginInterface, _Common):
                 red.redact(art.path),
                 red.redact(core.session_from_path(art.path)) or renderers.NotAvailableValue(),
                 size if size is not None else renderers.NotAvailableValue(),
+                cached,
+                renderers.NotAvailableValue(),  # FILE_OBJECTs carry no modification time
                 "; ".join(detail),
             )
         if dump:
@@ -1640,7 +1667,7 @@ class Files(interfaces.plugins.PluginInterface, _Common):
                 os.path.join(dump, "files-manifest.json"),
                 json.dumps(
                     {
-                        "plugin": "windows.claudecode.Files",
+                        "plugin": "claudecode.Files",
                         "version": ".".join(map(str, self._version)),
                         "files": manifest,
                         "secrets_redacted": {k: n for k, (n, _h) in red.counts().items()},
@@ -1651,7 +1678,15 @@ class Files(interfaces.plugins.PluginInterface, _Common):
 
     def run(self):
         return renderers.TreeGrid(
-            [("Kind", str), ("Path", str), ("Session", str), ("Size", int), ("Detail", str)],
+            [
+                ("Kind", str),
+                ("Path", str),
+                ("Session", str),
+                ("Size", int),
+                ("CachedPages", int),
+                ("Modified", str),
+                ("Detail(redacted)", str),
+            ],
             self._generator(),
         )
 

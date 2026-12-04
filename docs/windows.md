@@ -7,12 +7,12 @@ They have not yet been run on an image of a Windows machine that really ran Clau
 
 | Plugin | Source in the image |
 |---|---|
-| `windows.claudecode.Sessions` | EPROCESS list, PEB (image path, command line, current directory, environment), handle table, VADs of the Claude process |
-| `windows.claudecode.Commands` | process tree below Claude (PPID chain, PID reuse checked by create time), PEB command line and environment of each child, VADs of Claude, physical memory with `--physical` |
-| `windows.claudecode.Prompts` | VADs of Claude, physical memory with `--physical` |
-| `windows.claudecode.Transcript` | VADs of Claude, physical memory with `--physical`, cached file content with `--filecache` |
-| `windows.claudecode.Screen` | non-image VADs of Claude, physical memory with `--physical` |
-| `windows.claudecode.Files` | FILE_OBJECTs found by pool scanning (the same scan as `windows.filescan`) |
+| `claudecode.Sessions` | EPROCESS list, PEB (image path, command line, current directory, environment), handle table, VADs of the Claude process |
+| `claudecode.Commands` | process tree below Claude (PPID chain, PID reuse checked by create time), PEB command line and environment of each child, VADs of Claude, physical memory with `--physical` |
+| `claudecode.Prompts` | VADs of Claude, physical memory with `--physical` |
+| `claudecode.Transcript` | VADs of Claude, physical memory with `--physical`, cached file content with `--filecache` |
+| `claudecode.Screen` | non-image VADs of Claude, physical memory with `--physical` |
+| `claudecode.Files` | FILE_OBJECTs found by pool scanning (the same scan as `windows.filescan`) |
 
 The columns are the same as for the Linux plugins. All text output is redacted the same way.
 
@@ -52,12 +52,12 @@ analysis machine.
 ```bash
 P=volatility3-claudecode/plugins
 vol --cache-path cache -f mem.raw windows.info                      # check symbols and build first
-vol --cache-path cache -p $P -f mem.raw windows.claudecode.Sessions
-vol --cache-path cache -p $P -f mem.raw windows.claudecode.Commands --physical --owners
-vol --cache-path cache -p $P -f mem.raw windows.claudecode.Prompts --physical
-vol --cache-path cache -p $P -f mem.raw windows.claudecode.Transcript --physical --filecache --dump-dir out
-vol --cache-path cache -p $P -f mem.raw windows.claudecode.Screen
-vol --cache-path cache -p $P -f mem.raw windows.claudecode.Files --dump-dir out/files
+vol --cache-path cache -p $P -f mem.raw claudecode.Sessions
+vol --cache-path cache -p $P -f mem.raw claudecode.Commands --physical --owners
+vol --cache-path cache -p $P -f mem.raw claudecode.Prompts --physical
+vol --cache-path cache -p $P -f mem.raw claudecode.Transcript --physical --filecache --dump-dir out
+vol --cache-path cache -p $P -f mem.raw claudecode.Screen
+vol --cache-path cache -p $P -f mem.raw claudecode.Files --dump-dir out/files
 ```
 
 Options shared by all plugins except Files: `--pid` (list), `--scan-processes` (also find EPROCESS by
