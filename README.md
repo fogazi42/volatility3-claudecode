@@ -5,8 +5,8 @@ and Windows**: each plugin detects the operating system of the image and gives t
 They tell you what the person typed, what Claude answered, which commands it ran, which files it wrote,
 and which traces are left, even after `claude purge --all` has deleted everything on disk.
 
-> Linux: tested on real Claude Code sessions (Claude Code 2.1.334 and 2.1.335). Windows: tested on a public
-> Windows 10 image with a planted session; not yet on a real Windows Claude Code session (see "Windows").
+> Linux: tested on real Claude Code sessions (Claude Code 2.1.334 and 2.1.335). Windows: tested on a real
+> session on Windows 11 (Claude Code 2.1.337, `docs/windows-investigation.md`) and on a planted Windows 10 image.
 > Volatility 3 2.28.2 (the latest release). The original v1 is kept on `main` (tag `v1.0`).
 
 ## Quick start (5 minutes)
@@ -116,7 +116,10 @@ vol -p plugins -f memory.raw claudecode.Files
 
 What it looks for: `claude.exe` (native install, `%USERPROFILE%\.local\bin`) or `node.exe` running
 Claude Code's `cli.js` (npm install), files under `%USERPROFILE%\.claude\`, and the Bash tool's Git Bash
-shells. Details and what was tested: `docs/windows.md`.
+shells. On Windows `Files` also reads the NTFS MFT records cached in RAM: a purged transcript still shows
+with its name, size, times and the state DELETED, and small files (under about 700 bytes) keep their content
+there. Windows wipes a process's memory within a minute after it exits, so after exit `Files` is the main
+source. Details: `docs/windows.md`; real-session test: `docs/windows-investigation.md`.
 
 **If you test it on a real Windows image, please report back:** the Claude Code version, how you took the
 image, and the output of `Sessions`, `Prompts --physical | head` and `Files` (all redacted already).
@@ -180,7 +183,8 @@ Windows helpers). Plugin regression on images: `tests/run_validation.py`.
   the swap or page file).
 * After about 15 minutes of normal use the conversation was gone from RAM in our tests. `Files` still
   shows that a session existed.
-* Windows: only tested on planted data. macOS images are recognised and reported as not supported.
+* Windows: tested on one real session (Windows 11, 4 GiB) and planted data. The memory compression store is
+  not decompressed. macOS images are recognised and reported as not supported.
 
 ## Files in this repository
 

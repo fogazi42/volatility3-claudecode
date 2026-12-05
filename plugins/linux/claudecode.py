@@ -554,8 +554,8 @@ def _physical_requirements(what: str) -> List[interfaces.configuration.Requireme
 def _no_claude_warning(found: bool) -> None:
     if not found:
         vollog.warning(
-            "no live Claude Code process in this image. Use --physical to search freed memory and "
-            "claudecode.Files for files that survive 'claude purge'."
+            "no live Claude Code process in this image (normal once Claude has exited). Only --physical "
+            "finds what is left in freed memory; claudecode.Files shows files that survive 'claude purge'."
         )
 
 
@@ -1186,13 +1186,15 @@ class Prompts(interfaces.plugins.PluginInterface):
             if off < covered.get(enc, -1):
                 continue
             h = core.extract_at(read, off, a, enc, want_record=False)
-            if h is None or not h.complete:
+            obj = core.prompt_object(h) if h is not None else None
+            if obj is None:
                 continue
-            covered[enc] = max(covered.get(enc, -1), h.end)
+            if h.complete:
+                covered[enc] = max(covered.get(enc, -1), h.end)
             if core.embedded_in_source(read(h.offset - 2, 2), enc):
                 continue  # an example string inside Claude's own JavaScript, not conversation data
-            src = source_fmt(h.offset)
-            for m in core.messages_from_obj(h.obj):
+            src = source_fmt(h.offset) + ("" if h.complete else "-partial")
+            for m in core.messages_from_obj(obj):
                 k = (m.role, m.kind, m.text)
                 e = agg.setdefault(
                     k,

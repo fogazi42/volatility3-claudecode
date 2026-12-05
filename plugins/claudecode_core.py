@@ -1319,6 +1319,45 @@ def _when(v) -> str:
     return v if isinstance(v, str) and re.match(r"\d{4}-\d\d-\d\dT", v) else ""
 
 
+_HISTORY_NEXT = re.compile(r',"(?:pastedContents|timestamp|project|sessionId)":')
+
+
+def salvage_history(text: str) -> Optional[dict]:
+    """A prompt-history entry whose end was overwritten (``{"display":"...","pastedContents":{},
+    "timestamp":17..,"project":<garbage>``). Kept only if it starts the object, the typed text is a
+    complete JSON string and a history key follows it; the fields still intact are read back."""
+    if not text.startswith('{"display":"'):
+        return None
+    try:
+        disp, end = json.JSONDecoder().raw_decode(text, 11)
+    except ValueError:
+        return None
+    rest = text[end : end + 600]
+    if not isinstance(disp, str) or not _HISTORY_NEXT.match(rest):
+        return None
+    obj: dict = {"display": disp}
+    m = re.search(r'"timestamp":(\d{10,13})[,}]', rest)
+    if m:
+        obj["timestamp"] = int(m.group(1))
+    for key in ("project", "sessionId"):
+        m = re.search('"' + key + r'":("(?:[^"\\\x00-\x1f]|\\.){1,400}")[,}]', rest)
+        if m:
+            try:
+                obj[key] = json.loads(m.group(1))
+            except ValueError:
+                pass
+    return obj if len(obj) > 1 else None
+
+
+def prompt_object(h: Hit) -> Optional[dict]:
+    """The object a Prompts anchor hit stands for: the parsed object, or a salvaged history entry."""
+    if h.complete:
+        return h.obj
+    if h.anchor == '"display":"':
+        return salvage_history(h.text)
+    return None
+
+
 def messages_from_obj(obj) -> Iterator[Message]:
     """Walk a parsed JSON value and yield a :class:`Message` for every conversation item.
 
@@ -1386,13 +1425,19 @@ ARTIFACT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple(
         ("file-history", r"[/\\]\.claude[/\\]file-history[/\\]"),
         ("todos", r"[/\\]\.claude[/\\]todos[/\\]"),
         ("config-backup", r"[/\\]\.claude[/\\]backups[/\\]"),
-        ("credentials", r"[/\\]\.claude[/\\]\.credentials\.json$"),
+        # the OAuth token file and the temp copies Claude Code writes before renaming them over it
+        ("credentials", r"[/\\]\.claude[/\\]\.credentials\.json(?:\.tmp\.[^/\\]*)?$"),
+        # per-process session key (sessions/<pid>.<hash>.key): a secret too
+        ("session-key", r"[/\\]\.claude[/\\]sessions[/\\][^/\\]+\.key(?:\.tmp\.[^/\\]*)?$"),
         ("config", r"[/\\]\.claude\.json$"),
         ("claude-install", r"[/\\]\.claude[/\\](?:plugins|skills|cache|statsig|ide|local)(?:[/\\]|$)"),
         ("claude-other", r"[/\\]\.claude[/\\]"),
-        ("bash-tool-output", r"[/\\]claude-\d+[/\\].+[/\\]tasks[/\\][^/\\]+\.output$"),
+        # Linux /tmp/claude-<uid>/<project>/<session>/tasks/, Windows %TEMP%\claude\<hash>\<session>\tasks\
+        ("bash-tool-output", r"[/\\]claude(?:-\d+)?[/\\].+[/\\]tasks[/\\][^/\\]+\.output$"),
         ("bash-tool-cwd", r"[/\\]claude-[0-9a-f]{3,}-cwd$"),
-        ("claude-tmp", r"[/\\](?:tmp|temp)[/\\]claude-"),
+        ("claude-tmp", r"[/\\](?:tmp|temp)[/\\]claude(?:-|[/\\])"),
+        # MCP server logs per project: ~/.cache/claude-cli-nodejs/<project>/, %LOCALAPPDATA%\claude-cli-nodejs\Cache\<project>\
+        ("mcp-log", r"[/\\]claude-cli-nodejs[/\\]"),
     )
 )
 #: Installed plugins, skills and caches: hundreds of files that say nothing about a session.
@@ -1400,7 +1445,7 @@ NOISE_FILE_KINDS = ("claude-install",)
 #: Files read first so the account/organization ids in them are redacted everywhere (see Redactor.learn).
 PRELEARN_KINDS = ("config", "config-backup", "session-registry")
 #: Never read or preview these (they hold credentials).
-SECRET_FILE_KINDS = ("credentials",)
+SECRET_FILE_KINDS = ("credentials", "session-key")
 
 
 def artifact_kind(path: str) -> Optional[str]:
@@ -1412,7 +1457,9 @@ def artifact_kind(path: str) -> Optional[str]:
 
 
 _ENCODED_PROJECT = re.compile(
-    r"(?:[/\\](?:tmp|temp)[/\\]claude-\d*|[/\\]\.claude[/\\]projects)[/\\]([^/\\]+)(?:[/\\]|$)", re.I
+    r"(?:[/\\](?:tmp|temp)[/\\]claude-\d*|[/\\]\.claude[/\\]projects|[/\\]claude-cli-nodejs(?:[/\\]Cache)?)"
+    r"[/\\]([^/\\]+)(?:[/\\]|$)",
+    re.I,
 )
 #: Folders inside a project that are not listed (unless asked): they hold thousands of files.
 PROJECT_SKIP = ("/.git/", "/node_modules/", "\\.git\\", "\\node_modules\\")
@@ -1421,7 +1468,7 @@ PROJECT_SKIP = ("/.git/", "/node_modules/", "\\.git\\", "\\node_modules\\")
 #: Folders too broad to list as a project even if Claude Code was started there (/, /tmp, a home folder,
 #: a drive root, the Windows temp folder): they would list the whole system.
 _BROAD_DIR = re.compile(
-    r"^(?:/|/tmp|/var/tmp|/root|/home/[^/]+|/Users/[^/]+|[A-Za-z]:\\?|[A-Za-z]:\\Users\\[^\\]+"
+    r"^(?:/|/tmp|/var/tmp|/root|/home/[^/]+|/Users/[^/]+|[A-Za-z]:\\?|[A-Za-z]:\\Users\\[^\\]+|\\|\\Users\\[^\\]+"
     r"|.*[/\\]AppData[/\\]Local[/\\]Temp)$",
     re.I,
 )
@@ -1434,10 +1481,13 @@ def encode_project(path: str) -> str:
 
 
 def project_dirs(paths: Iterable[str]) -> Set[str]:
-    """Project folders whose encoded names appear under ``/tmp/claude-<uid>/`` or ``~/.claude/projects/``.
+    """Project folders whose encoded names appear under ``/tmp/claude-<uid>/``, ``~/.claude/projects/`` or
+    the MCP log cache (``claude-cli-nodejs``).
     The encoding is lossy, so a folder counts only if it is itself among ``paths``."""
     paths = list(paths)
     encoded = {m.group(1) for p in paths for m in [_ENCODED_PROJECT.search(p or "")] if m}
+    # Windows kernel paths have no drive letter (\Users\u\w): C--Users-u-w also matches -Users-u-w
+    encoded |= {e[2:] for e in encoded if re.match(r"^[A-Za-z]--", e)}
     return {
         p.rstrip("/\\")
         for p in paths
