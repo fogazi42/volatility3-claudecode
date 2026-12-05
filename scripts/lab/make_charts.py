@@ -122,7 +122,10 @@ ax.annotate(
     arrowprops=dict(arrowstyle="-", color=INK2, lw=1),
 )
 fig.tight_layout()
-fig.savefig(f"{OUT}/1-ram-ground-truth.png")
+[
+    fig.savefig(f"{OUT}/1-ram-ground-truth.{ext}", dpi=300 if ext == "png" else None)
+    for ext in ("png", "svg", "pdf")
+]
 plt.close(fig)
 
 # --- 2. why: zero pages (Windows zeroes freed pages, Linux does not) ---
@@ -157,7 +160,7 @@ style(
 )
 ax.legend(loc="center left", frameon=False, fontsize=11.5, bbox_to_anchor=(0, 0.62))
 fig.tight_layout()
-fig.savefig(f"{OUT}/2-zero-pages.png")
+[fig.savefig(f"{OUT}/2-zero-pages.{ext}", dpi=300 if ext == "png" else None) for ext in ("png", "svg", "pdf")]
 plt.close(fig)
 print("ok", lin, win)
 
@@ -275,6 +278,9 @@ if os.path.exists(score_path):
         va="top",
     )
     fig.tight_layout(rect=(0, 0, 1, 0.89))
-    fig.savefig(f"{OUT}/3-plugin-recovery.png")
+    [
+        fig.savefig(f"{OUT}/3-plugin-recovery.{ext}", dpi=300 if ext == "png" else None)
+        for ext in ("png", "svg", "pdf")
+    ]
     plt.close(fig)
     print("chart 3 ok")
