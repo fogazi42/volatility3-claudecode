@@ -9,12 +9,9 @@ vin.py click X Y [right]       click at screen pixel (1280x800 assumed unless --
 vin.py wait SECONDS
 """
 
-import json
-import subprocess
-import sys
-import time
+import json, os, subprocess, sys, time
 
-DOM = "ccfv-ubuntu"
+DOM = os.environ.get("CCFV_DOM", "ccfv-ubuntu")
 RES = (1280, 800)
 
 

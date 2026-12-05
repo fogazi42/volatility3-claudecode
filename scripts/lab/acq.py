@@ -9,16 +9,9 @@
 Every artefact is hashed on creation and gets a row in evidence/custody.csv.
 """
 
-import csv
-import datetime as dt
-import hashlib
-import json
-import os
-import subprocess
-import sys
-import time
+import csv, datetime as dt, hashlib, json, os, subprocess, sys, time
 
-DOM = "ccfv-ubuntu"
+DOM = os.environ.get("CCFV_DOM", "ccfv-ubuntu")
 ROOT = "/srv/ccf/ccfv-vol"
 EVID = f"{ROOT}/evidence"
 CUSTODY = f"{EVID}/custody.csv"
@@ -159,22 +152,32 @@ def pcap_stop(run):
 def snap(run, label):
     ov = f"{ROOT}/vm/ccfv-{run}-{label}.qcow2"
     t0 = utc()
-    subprocess.run(
-        [
-            "virsh",
-            "-c",
-            "qemu:///system",
-            "snapshot-create-as",
-            DOM,
-            f"ccfv-{run}-{label}",
-            "--disk-only",
-            "--atomic",
-            "--no-metadata",
-            "--diskspec",
-            f"vda,snapshot=external,file={ov}",
-        ],
+    # first disk = system disk (vda on the Linux VM, sda on the Windows VM); CD-ROMs and other disks are left alone
+    out = subprocess.run(
+        ["virsh", "-c", "qemu:///system", "domblklist", DOM, "--details"],
+        capture_output=True,
+        text=True,
         check=True,
-    )
+    ).stdout.splitlines()
+    rows = [line.split() for line in out[2:] if line.split()]
+    disks = [r[2] for r in rows if r[1] == "disk"]
+    specs = [f"{disks[0]},snapshot=external,file={ov}"] + [
+        f"{r[2]},snapshot=no" for r in rows if r[2] != disks[0]
+    ]
+    cmd = [
+        "virsh",
+        "-c",
+        "qemu:///system",
+        "snapshot-create-as",
+        DOM,
+        f"ccfv-{run}-{label}",
+        "--disk-only",
+        "--atomic",
+        "--no-metadata",
+    ]
+    for s in specs:
+        cmd += ["--diskspec", s]
+    subprocess.run(cmd, check=True)
     log(
         f"snap {run} {label}: external disk-only snapshot at {t0}; frozen image = previous top overlay; new top {ov}"
     )

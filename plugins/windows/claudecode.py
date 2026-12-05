@@ -21,12 +21,14 @@ cookies and e-mail addresses are replaced by ``[REDACTED:<kind>:<sha256[:12]>]``
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import logging
 import ntpath
 import os
 import re
+import struct
 from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 from volatility3.framework import exceptions, interfaces, renderers
@@ -663,23 +665,175 @@ class ArtifactFile:
         self.path = path
         self.kind = kind
         self.objects: List[object] = []
+        self.mft: List[MftRecord] = []
+
+
+def all_file_object_names(context, kernel_name: str) -> Dict[str, Tuple[str, List[object]]]:
+    """Every FILE_OBJECT found by pool scanning, by lower-case path: (path, objects)."""
+    out: Dict[str, Tuple[str, List[object]]] = {}
+    try:
+        for fobj in filescan.FileScan.scan_files(context, kernel_name):
+            name = file_object_name(fobj)
+            if name:
+                out.setdefault(name.lower(), (name, []))[1].append(fobj)
+    except exceptions.InvalidAddressException as e:
+        vollog.warning(f"file object scan stopped early: {e}")
+    return out
 
 
 def claude_file_objects(context, kernel_name: str) -> Dict[str, ArtifactFile]:
     """Claude Code artifact paths named by FILE_OBJECTs found by pool scanning (lower-case path -> file)."""
     out: Dict[str, ArtifactFile] = {}
-    try:
-        for fobj in filescan.FileScan.scan_files(context, kernel_name):
-            name = file_object_name(fobj)
-            if not name:
-                continue
-            kind = core.artifact_kind(name)
-            if kind is None:
-                continue
-            ent = out.setdefault(name.lower(), ArtifactFile(name, kind))
-            ent.objects.append(fobj)
-    except exceptions.InvalidAddressException as e:
-        vollog.warning(f"file object scan stopped early: {e}")
+    for key, (name, objs) in all_file_object_names(context, kernel_name).items():
+        kind = core.artifact_kind(name)
+        if kind is not None:
+            out[key] = ArtifactFile(name, kind)
+            out[key].objects.extend(objs)
+    return out
+
+
+# --------------------------------------------------------------------------------------------
+# NTFS MFT records in RAM. Windows caches the MFT like any file, and a record is not wiped when its
+# file is deleted (only the in-use flag is cleared), so purged transcripts keep their name, parent
+# folder and timestamps; files smaller than about 700 bytes keep their content (resident $DATA).
+# --------------------------------------------------------------------------------------------
+
+MFT_RECORD = 1024
+_CONTENT_SESSION = re.compile(rb'"session(?:Id|_id)"\s*:\s*"(' + _UUID.encode() + rb')"', re.I)
+_ROOT_RECORD = 5
+_WIN_EPOCH = 116444736000000000
+
+
+class MftRecord:
+    __slots__ = ("offset", "number", "seq", "lsn", "in_use", "is_dir", "names", "modified", "created", "size", "data")
+
+    def __init__(self, offset: int, number: int, seq: int, flags: int):
+        self.offset, self.number, self.seq = offset, number, seq
+        self.lsn = 0  # $LogFile sequence number of the last change: the highest is the newest copy
+        self.in_use, self.is_dir = bool(flags & 1), bool(flags & 2)
+        self.names: List[Tuple[str, int, int]] = []  # (name, parent record, parent sequence)
+        self.modified = self.created = 0
+        self.size = 0
+        self.data: Optional[bytes] = None
+
+    @property
+    def name(self) -> str:
+        return self.names[0][0] if self.names else ""
+
+
+def wintime(t: int) -> str:
+    """FILETIME (100 ns since 1601) as ISO 8601 UTC, '' if implausible."""
+    if not (_WIN_EPOCH < t < _WIN_EPOCH + 130 * 365 * 86400 * 10**7):
+        return ""
+    secs, rest = divmod(t - _WIN_EPOCH, 10**7)
+    d = datetime.datetime.fromtimestamp(secs, datetime.timezone.utc)
+    return d.strftime("%Y-%m-%dT%H:%M:%S") + f".{rest // 10000:03d}Z"
+
+
+def parse_mft_record(buf: bytes, offset: int = 0) -> Optional[MftRecord]:
+    """One 1024-byte FILE record with its update-sequence fixups applied; None if not a valid base record."""
+    if len(buf) < MFT_RECORD or buf[:4] != b"FILE":
+        return None
+    usa_ofs, usa_cnt = struct.unpack_from("<HH", buf, 4)
+    if usa_cnt != MFT_RECORD // 512 + 1 or not 0x28 <= usa_ofs <= 0x30:
+        return None
+    rec = bytearray(buf[:MFT_RECORD])
+    usn = rec[usa_ofs : usa_ofs + 2]
+    # On disk every sector ends with the update sequence number; NTFS puts the real bytes back when it
+    # reads a record, so copies in RAM are usually already fixed up. Undo it only if all sectors still
+    # carry the number.
+    if all(rec[i * 512 - 2 : i * 512] == usn for i in range(1, usa_cnt)):
+        for i in range(1, usa_cnt):
+            rec[i * 512 - 2 : i * 512] = rec[usa_ofs + 2 * i : usa_ofs + 2 * i + 2]
+    seq, _links, attr_ofs, flags, used = struct.unpack_from("<HHHHI", rec, 16)
+    base_ref = struct.unpack_from("<Q", rec, 32)[0]
+    number = struct.unpack_from("<I", rec, 44)[0] if usa_ofs == 0x30 else -1
+    if base_ref or not 0x38 <= attr_ofs < used <= MFT_RECORD:
+        return None  # extension records hold only spill-over attributes
+    r = MftRecord(offset, number, seq, flags)
+    r.lsn = struct.unpack_from("<Q", rec, 8)[0]
+    pos = attr_ofs
+    while pos + 16 <= used:
+        atype, alen = struct.unpack_from("<II", rec, pos)
+        if atype == 0xFFFFFFFF or alen < 16 or pos + alen > used:
+            break
+        nonres = rec[pos + 8]
+        if not nonres:
+            clen, cofs = struct.unpack_from("<IH", rec, pos + 16)
+            body = bytes(rec[pos + cofs : pos + cofs + clen]) if pos + cofs + clen <= pos + alen else b""
+            if atype == 0x10 and len(body) >= 16:  # $STANDARD_INFORMATION
+                r.created, r.modified = struct.unpack_from("<QQ", body, 0)
+            elif atype == 0x30 and len(body) >= 66:  # $FILE_NAME
+                parent = struct.unpack_from("<Q", body, 0)[0]
+                nlen, nspace = body[64], body[65]
+                if nspace != 2 and 66 + 2 * nlen <= len(body):  # skip DOS 8.3 names
+                    try:
+                        nm = body[66 : 66 + 2 * nlen].decode("utf-16-le")
+                    except UnicodeDecodeError:
+                        nm = ""
+                    if nm:
+                        r.names.append((nm, parent & 0xFFFFFFFFFFFF, parent >> 48))
+                        if not r.size:
+                            r.size = struct.unpack_from("<Q", body, 48)[0]
+                if not r.modified:
+                    r.created, r.modified = struct.unpack_from("<QQ", body, 8)
+            elif atype == 0x80 and rec[pos + 9] == 0:  # unnamed resident $DATA: the file's content
+                r.data = body
+                r.size = len(body)
+        elif atype == 0x80 and rec[pos + 9] == 0 and alen >= 0x40:
+            r.size = struct.unpack_from("<Q", rec, pos + 0x30)[0]
+        pos += alen
+    return r if r.names else None
+
+
+def mft_records_in_layer(context, layer_name: str, progress=None) -> List[MftRecord]:
+    """Every parseable MFT FILE record in a (physical) layer (cached MFT pages and NTFS's own buffers)."""
+    read = layer_reader(context, layer_name)
+    out: List[MftRecord] = []
+    for off, _pat in scan_patterns(
+        context, layer_name, whole_layer(context, layer_name), [b"FILE0\x00\x03\x00", b"FILE*\x00\x03\x00"], progress
+    ):
+        r = parse_mft_record(read(off, MFT_RECORD), off)
+        if r is not None:
+            out.append(r)
+    return out
+
+
+def mft_paths(records: Sequence[MftRecord]) -> List[Tuple[str, MftRecord]]:
+    """Full paths (``\\Users\\u\\...``, like FILE_OBJECT names) of the records, by following parent
+    record numbers through the other records found. A folder that is not in RAM shows as ``\\?``."""
+    by_num: Dict[int, List[MftRecord]] = {}
+    for r in records:
+        if r.number >= 0:
+            by_num.setdefault(r.number, []).append(r)
+
+    def folder(num: int, seq: int) -> Optional[MftRecord]:
+        cands = [c for c in by_num.get(num, ()) if c.is_dir]
+        same = [c for c in cands if c.seq == seq]
+        best = same or cands
+        return max(best, key=lambda c: c.in_use) if best else None
+
+    cache: Dict[Tuple[int, int], str] = {}
+
+    def path_of(num: int, seq: int, depth: int = 0) -> str:
+        if num == _ROOT_RECORD:
+            return ""
+        key = (num, seq)
+        if key in cache:
+            return cache[key]
+        d = folder(num, seq)
+        if d is None or depth > 64:
+            p = "\\?"
+        else:
+            nm, pnum, pseq = d.names[0]
+            p = path_of(pnum, pseq, depth + 1) + "\\" + nm
+        cache[key] = p
+        return p
+
+    out = []
+    for r in records:
+        for nm, pnum, pseq in r.names[:1]:
+            out.append((path_of(pnum, pseq) + "\\" + nm, r))
     return out
 
 
@@ -737,8 +891,8 @@ def _physical_requirements() -> List[interfaces.configuration.RequirementInterfa
 def _no_claude_warning(found: bool) -> None:
     if not found:
         vollog.warning(
-            "no live Claude Code process in this image. Use --physical to search freed memory and "
-            "claudecode.Files for files that survive 'claude purge'."
+            "no live Claude Code process in this image (normal once Claude has exited). Only --physical "
+            "finds what is left in freed memory; claudecode.Files shows files that survive 'claude purge'."
         )
 
 
@@ -1156,11 +1310,16 @@ class Prompts(interfaces.plugins.PluginInterface, _Common):
             core.PROMPT_ANCHORS,
             want_record=False,
             progress=self._progress_callback,
-            complete_only=True,
         ):
+            obj = core.prompt_object(h)
+            if obj is None:
+                continue
             if core.embedded_in_source(read(h.offset - 2, 2), h.encoding):
                 continue  # an example string inside Claude's own JavaScript, not conversation data
-            for m in core.messages_from_obj(h.obj):
+            src = source(h.offset) if callable(source) else source
+            if not h.complete:
+                src += "-partial"  # history entry with an overwritten end
+            for m in core.messages_from_obj(obj):
                 k = (m.role, m.kind, m.text)
                 e = agg.setdefault(
                     k,
@@ -1178,7 +1337,7 @@ class Prompts(interfaces.plugins.PluginInterface, _Common):
                 e["session"] = e["session"] or m.session
                 e["project"] = e["project"] or m.project
                 e["copies"] += 1
-                e["src"].add(source(h.offset) if callable(source) else source)
+                e["src"].add(src)
                 if m.order >= 0 and (e["order"] < 0 or m.order > e["order"]):
                     e["order"] = m.order
 
@@ -1588,7 +1747,27 @@ class Files(interfaces.plugins.PluginInterface, _Common):
         if dump:
             dump = os.path.abspath(dump)
             os.makedirs(dump, mode=0o700, exist_ok=True)
-        arts = claude_file_objects(self.context, kernel)
+        names = all_file_object_names(self.context, kernel)
+        phys, _sections = self._phys()
+        mft = mft_paths(mft_records_in_layer(self.context, phys, self._progress_callback))
+        projects = core.project_dirs([n for n, _o in names.values()] + [p for p, r in mft if r.is_dir])
+        arts: Dict[str, ArtifactFile] = {}
+
+        def kind_of(path: str) -> Optional[str]:
+            kind = core.artifact_kind(path)
+            if kind is None and core.in_project(path, projects, self.config.get("all")):
+                kind = "project-file"
+            return kind
+
+        for key, (name, objs) in names.items():
+            kind = kind_of(name)
+            if kind is not None:
+                arts[key] = ArtifactFile(name, kind)
+                arts[key].objects.extend(objs)
+        for path, rec in mft:
+            kind = kind_of(path)
+            if kind is not None and not rec.is_dir:
+                arts.setdefault(path.lower(), ArtifactFile(path, kind)).mft.append(rec)
         noise = getattr(core, "NOISE_FILE_KINDS", ())
         # Learn the account/organization ids first: they also appear in paths and other files.
         for art in arts.values():
@@ -1609,9 +1788,25 @@ class Files(interfaces.plugins.PluginInterface, _Common):
                 if size is not None:
                     break
             cached = 0
-            detail = [
-                f"objects {len(art.objects)} @" + ",".join(f"{f.vol.offset:#x}" for f in art.objects[:3])
-            ]
+            detail = []
+            modified = ""
+            content_session = ""  # e.g. MCP logs name the session only inside: {"sessionId":"..."}
+            if art.mft:
+                newest = max(art.mft, key=lambda r: (r.lsn, r.modified))
+                modified = wintime(newest.modified)
+                state = "in use" if newest.in_use else "DELETED"
+                if any(r.in_use != newest.in_use for r in art.mft):
+                    state += " (older copies " + ("deleted)" if newest.in_use else "in use)")
+                detail.append(
+                    f"MFT record {newest.number} {state}, created {wintime(newest.created) or '?'}"
+                    f" (copies {len(art.mft)} @{newest.offset:#x})"
+                )
+                if size is None and newest.size:
+                    size = newest.size
+            if art.objects:
+                detail.append(
+                    f"objects {len(art.objects)} @" + ",".join(f"{f.vol.offset:#x}" for f in art.objects[:3])
+                )
             if art.kind in core.SECRET_FILE_KINDS:
                 detail.append("content not read (credentials)")
             else:
@@ -1620,9 +1815,17 @@ class Files(interfaces.plugins.PluginInterface, _Common):
                     buf, used = read_cached_file(self.context, kernel, fobj)
                     if buf:
                         break
+                if not buf:  # small files live inside their MFT record (resident $DATA)
+                    for rec in sorted(art.mft, key=lambda r: -r.modified):
+                        if rec.data:
+                            buf, used = rec.data, ["mft-resident"]
+                            break
                 if buf:
                     if size is not None and len(buf) > size:
                         buf = buf[:size]
+                    m = _CONTENT_SESSION.search(buf.replace(b"\x00", b""))
+                    if m and not content_session:
+                        content_session = m.group(1).decode()
                     cached = sum(1 for i in range(0, len(buf), PAGE) if any(buf[i : i + PAGE]))
                     detail.append(f"cache: {'+'.join(used)}")
                     if art.kind in _SCAN_KINDS:
@@ -1656,10 +1859,10 @@ class Files(interfaces.plugins.PluginInterface, _Common):
             yield 0, (
                 art.kind,
                 red.redact(art.path),
-                red.redact(core.session_from_path(art.path)) or renderers.NotAvailableValue(),
+                red.redact(core.session_from_path(art.path) or content_session) or renderers.NotAvailableValue(),
                 size if size is not None else renderers.NotAvailableValue(),
                 cached,
-                renderers.NotAvailableValue(),  # FILE_OBJECTs carry no modification time
+                modified or renderers.NotAvailableValue(),  # from the MFT record, if one is in RAM
                 "; ".join(detail),
             )
         if dump:

@@ -40,10 +40,16 @@ QUICK = {"--physical"}
 
 
 def vol_command():
+    # The vol next to this Python first (a venv that is not activated), then PATH.
+    bindir = os.path.dirname(sys.executable)
+    for name in ("vol", "vol.exe"):
+        if os.path.isfile(os.path.join(bindir, name)):
+            return [os.path.join(bindir, name)]
     exe = shutil.which("vol") or shutil.which("vol.exe")
     if exe:
         return [exe]
-    return [sys.executable, "-c", "import sys; from volatility3.cli import main; sys.exit(main())"]
+    # Volatility parses sys.argv including argv[0]; under "python -c" that is "-c", read as its --config.
+    return [sys.executable, "-c", "import sys; sys.argv[0] = 'vol'; from volatility3.cli import main; sys.exit(main())"]
 
 
 def main() -> int:

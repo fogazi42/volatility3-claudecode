@@ -142,16 +142,30 @@ analysed once with the plugin frozen: 52/57 records live, 28/68 after the purge 
 inside the guest destroyed evidence (host dump 57/63, AVML 41/68, LiME after AVML 6/68). Swap never held
 the evidence.
 
-**Windows.** A public Windows 10 image (DFIR Madness case 001, build 19041) with a Claude Code session planted
-through the real structures (EPROCESS, PEB command line and environment, private VAD pages, FILE_OBJECTs, a
-forged copy in free memory): 86/86 checks pass (`tests/windows/`). On the clean image every plugin returns 0
-rows. Not yet tested on a real Windows Claude Code session.
+**Windows (run WALL, real session).** Windows 11 build 26300 on KVM, Claude Code 2.1.337, the same three
+prompts and `claude purge --all`, images D0 (baseline) to D4. Every row below is checked against a byte-level
+count of the markers in the raw image (`docs/windows-investigation.md`).
+
+| Recovered on Windows | D1 live | D2 purged, open | D3 exited | D4 +15 min |
+|---|---|---|---|---|
+| Typed question, with typing time | yes | yes | yes | yes |
+| Written file's content | yes | yes | yes | yes |
+| Bash command | yes | yes | yes | yes |
+| Complete transcript records | 40 | 11 | 1 | 1 |
+| Purged transcript named in the MFT (DELETED, size, times) | yes | yes | yes | yes |
+| Purge tombstones | 2 | 4 | 4 | 4 |
+| Baseline D0 / control string false hits | 0 / 0 | 0 | 0 | 0 |
+
+Windows wipes a dead process's memory within a minute (93% of the marker copies are gone at D3, Linux loses
+none at exit), so after exit the evidence comes from NTFS MFT records still cached in RAM and from damaged
+prompt-history entries. A public Windows 10 image with a session planted through the real structures also
+passes 86/86 checks (`tests/windows/`).
 
 **Adversarial testing.** Four review panels (skeptical judges, forensic experts, a red team trying to make the
 plugins report false things, one trying to make them miss real things), then a second red-team round against
 the fixed code. Findings included a forged record replacing a real one, account ids leaking through folder
 names, a crash from one crafted page and a dozen redaction gaps; all are fixed with a regression test each
-(`docs/v2-changes.md`, 77 unit tests). On a forged image with seven plants, the plugins flag six (conflict
+(`docs/v2-changes.md`, 88 unit tests). On a forged image with seven plants, the plugins flag six (conflict
 or a non-Claude owner); v1 flagged none.
 
 ## 7. Memory samples
@@ -178,15 +192,15 @@ Both need the ISF for Ubuntu kernel 7.0.0-44-generic (included as `symbols/`).
   studies, a Windows synthetic test harness, four review panels and two red-team rounds, and three
   kernel-7.0 fixes.
 - **Completeness:** six plugins, a Volatility-free carver for swap and raw files, a one-command runner,
-  77 unit tests, image regression scripts, samples with symbols.
+  88 unit tests, image regression scripts, samples with symbols.
 - **Documentation:** a README written for first-time users, a one-page quick start for testers, an
   end-to-end proof, and an honest list of limits.
 
 ## 9. Limits and future work
 
 One Linux guest configuration, Claude Code 2.1.334-2.1.335, short sessions, machine-generated input.
-Windows is tested on planted data only. Claude Code's formats change often; anchors will need maintenance.
+Windows is tested on one real session (Windows 11 build 26300) and on planted data. Claude Code's formats change often; anchors will need maintenance.
 `phys` rows have no owner unless `--owners` finds one, and a program running as the same user could plant
 data inside Claude's own memory: the plugins report where data is, not who wrote it. Future work: macOS,
-JavaScriptCore heap object parsing instead of string carving, Windows memory compression, other agents
+JavaScriptCore heap object parsing instead of string carving, decompressing the Windows memory compression store, other agents
 (Codex CLI, Gemini CLI) through the same core, upstreaming the kernel fixes.
