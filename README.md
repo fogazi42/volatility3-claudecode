@@ -1,5 +1,7 @@
 # volatility3-claudecode
 
+**Recover Claude Code activity from a RAM image — on Linux and Windows — even after `claude purge`.**
+
 Volatility 3 plugins that find **Claude Code** sessions in a memory image. **One set of plugins for Linux
 and Windows**: each plugin detects the operating system of the image and gives the same columns on both.
 They tell you what the person typed, what Claude answered, which commands it ran, which files it wrote,
@@ -7,7 +9,7 @@ and which traces are left, even after `claude purge --all` has deleted everythin
 
 > Linux: tested on real Claude Code sessions (Claude Code 2.1.334 and 2.1.335). Windows: tested on a real
 > session on Windows 11 (Claude Code 2.1.337, `docs/windows-investigation.md`) and on a planted Windows 10 image.
-> Volatility 3 2.28.2 (the latest release). The original v1 is kept on `main` (tag `v1.0`).
+> Volatility 3 2.28.2 (the latest release). `main` is the current version (v2); the original v1 is preserved at tag `v1.0`.
 
 ## Quick start (5 minutes)
 
